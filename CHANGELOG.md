@@ -7,6 +7,23 @@ semantics (minor = feature, patch = fix).
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-07-24
+
+### Changed
+- Documentation toolchain converged on the scheme shared with eplinalg and
+  multifloats: `doc/build.sh` is the canonical build entry (substituting the
+  `VERSION` file into `conf.py.in` / `Doxyfile.in`), and the furo/MyST
+  Sphinx site covers both the user and developer guides. A new Docs
+  workflow publishes the rendered HTML to GitHub Pages
+  (https://kyungminlee.github.io/epblas-parallel/), and CI gains a docs
+  build check via the shared composite action.
+
+### Removed
+- The `…-docs-html.tar.gz` release asset and the docs job in the release
+  workflow — GitHub Pages is now the sole channel for rendered HTML. The
+  Markdown documentation still ships in every install tree under
+  `share/doc/epblas-parallel/`.
+
 ## [0.14.0] - 2026-07-20
 
 ### Added
