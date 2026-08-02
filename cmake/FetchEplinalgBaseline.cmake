@@ -18,7 +18,8 @@
 #   EPBLAS_PARALLEL_FETCH_BASELINE   ON  — fetch release baselines into the build
 #   EPLINALG_BASELINE_VERSION        release tag to pull (see the set() below —
 #                                    the single authoritative pin site)
-#   EPLINALG_BASELINE_MPI            MPI flavour in the asset name (default mpich)
+#   EPLINALG_BASELINE_MPI            MPI flavour in the asset name (default
+#                                    intelmpi, matching CI; no MPI install needed)
 #   EPLINALG_BASELINE_REPO           release host repo URL
 
 option(EPBLAS_PARALLEL_FETCH_BASELINE
@@ -32,9 +33,14 @@ binaries into the build tree for the test/bench suite" ON)
 # dir (the old cached value sticks); reconfigure with
 # -DEPLINALG_BASELINE_VERSION=<tag> or start a fresh build dir. The version
 # stamp below purges a stale extract once the cache var itself changes.
-set(EPLINALG_BASELINE_VERSION "v0.8.0" CACHE STRING
+set(EPLINALG_BASELINE_VERSION "v0.19.0" CACHE STRING
     "eplinalg release tag for the prebuilt migrated baseline")
-set(EPLINALG_BASELINE_MPI "mpich" CACHE STRING
+# The flavour selects which release asset is downloaded, nothing more: the four
+# packages this repo consumes (eyblas/qxblas/mwblas + eplinalgStdBlas) carry no
+# MPI in their link interface — their Targets-deps files are empty — so no MPI
+# implementation needs to be installed to build or test against any flavour.
+# `intelmpi` is the default because it is what CI validates against.
+set(EPLINALG_BASELINE_MPI "intelmpi" CACHE STRING
     "MPI flavour tag in the eplinalg baseline release asset names")
 set(EPLINALG_BASELINE_REPO "https://github.com/kyungminlee/eplinalg" CACHE STRING
     "Repo hosting the eplinalg baseline releases")

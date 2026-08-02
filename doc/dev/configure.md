@@ -43,17 +43,59 @@ Override with `-D<option>=<value>` at configure time.
 | `e2e` | everything above | overnight |
 
 ```bash
-CMAKE_PREFIX_PATH=/opt/eplinalg-q cmake --workflow --preset fuzz
+cmake --workflow --preset fuzz
 ```
 
 ## eplinalg reference (test + benchmark only)
 
 Tests A/B the overlay against eplinalg's migrated baseline, so each target you
-want exercised needs an eplinalg install reachable via `CMAKE_PREFIX_PATH`.
-Install one per target (`e`→kind10, `q`→kind16, `m`→multifloats):
+want exercised needs that baseline. **You do not stage or install it by hand,
+and you do not need an `eplinalg` checkout** — the build downloads a prebuilt
+release tarball per built precision into `_deps/eplinalg-<precision>/` and puts
+it on `CMAKE_PREFIX_PATH` for you:
 
 ```bash
-# In the eplinalg/ repo:
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release   # baselines fetched automatically
+```
+
+Downloads are cached under `_deps/eplinalg-dl` and extraction is idempotent, so
+reconfiguring does not re-fetch. Knobs (all in
+[`cmake/FetchEplinalgBaseline.cmake`](../../cmake/FetchEplinalgBaseline.cmake)):
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `EPBLAS_PARALLEL_FETCH_BASELINE` | `ON` | Fetch at all. `OFF` falls back to whatever you put on `CMAKE_PREFIX_PATH`. |
+| `EPLINALG_BASELINE_VERSION` | `v0.19.0` | Release tag to pull. **The single source of truth for the pin** — both CI workflows parse it out of that file. |
+| `EPLINALG_BASELINE_MPI` | `intelmpi` | MPI flavour in the asset name (`seq`, `mpich`, `openmpi`, `intelmpi`), matching what CI tests against. Only selects which asset is downloaded — the baseline packages consumed here have no MPI in their link interface, so no MPI implementation has to be installed. |
+| `EPLINALG_BASELINE_REPO` | GitHub eplinalg | Host repo for the releases. |
+
+Two constraints worth knowing. The baseline Targets files key on the **exact**
+consumer compiler tag, and releases ship only `gfortran-12` and `gfortran-15`;
+building with any other GNU major makes the download 404, and a non-GNU Fortran
+compiler skips the fetch entirely and falls back to `CMAKE_PREFIX_PATH`. And
+because `EPLINALG_BASELINE_VERSION` is a cache variable, bumping its default in
+the CMake file does **not** update an existing build directory — reconfigure
+with `-DEPLINALG_BASELINE_VERSION=<tag>` or start a fresh build dir.
+
+The configure log reports which targets are testable; a target whose baseline
+package didn't resolve configures cleanly but contributes no tests:
+
+```
+-- epblas-parallel: building target kind16
+-- epblas-parallel: baseline prefixes added: …/_deps/eplinalg-kind16
+-- epblas-parallel: tests enabled for target kind16 (qxblas found)
+-- epblas-parallel: eyblas not on CMAKE_PREFIX_PATH — tests for kind10 disabled
+```
+
+### Supplying the baseline yourself
+
+Only needed when you're working against an unreleased eplinalg, or on a
+compiler/platform with no published baseline. Set
+`-DEPBLAS_PARALLEL_FETCH_BASELINE=OFF` and stage one install per target
+(`e`→kind10, `q`→kind16, `m`→multifloats):
+
+```bash
+# In an eplinalg checkout:
 uv run python -m migrator stage /tmp/stage-q --target kind16
 cmake -S /tmp/stage-q -B /tmp/stage-q/build -DCMAKE_BUILD_TYPE=Release
 cmake --build /tmp/stage-q/build -j8
@@ -64,14 +106,17 @@ Then configure with the prefixes joined by `;`:
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
+    -DEPBLAS_PARALLEL_FETCH_BASELINE=OFF \
     -DCMAKE_PREFIX_PATH="/opt/eplinalg-e;/opt/eplinalg-q;/opt/eplinalg-m"
 ```
 
-The configure log reports which targets are testable; a target with no eplinalg
-install configures cleanly but contributes no tests:
+## multifloats
 
-```
--- epblas-parallel: building target kind16
--- epblas-parallel: tests enabled for target kind16 (qxblas found)
--- epblas-parallel: eyblas not on CMAKE_PREFIX_PATH — tests for kind10 disabled
-```
+The multifloats target's kernels call the multifloats C API, which is likewise
+fetched rather than vendored: `FetchContent` pulls
+`MULTIFLOATS_GIT_TAG` (currently `v0.11.0`) from
+`MULTIFLOATS_GIT_REPO`. Point `-DMULTIFLOATS_DIR=<path>` at a local checkout to
+build against working changes, or set
+`-DEPBLAS_PARALLEL_USE_SYSTEM_MULTIFLOATS=ON` to consume an installed copy via
+`find_package` (in which case *your* consumers must supply multifloats too — it
+is no longer bundled into our install tree).

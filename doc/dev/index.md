@@ -5,7 +5,7 @@ How to configure, build, test, understand, debug, and release
 
 | Doc | Covers |
 |---|---|
-| [configure.md](configure.md) | CMake options, presets, toolchains, `CMAKE_PREFIX_PATH` / eplinalg. |
+| [configure.md](configure.md) | CMake options, presets, toolchains, the fetched eplinalg / multifloats dependencies. |
 | [build.md](build.md) | Build commands, artifacts, the generated test/bench drivers, install. |
 | [test.md](test.md) | The fuzz correctness gate, seed reproduction, CI. |
 | [benchmark.md](benchmark.md) | Measuring performance: the dual-link harness, the pass/fail bars, how to run it. |

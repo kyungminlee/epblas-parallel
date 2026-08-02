@@ -9,12 +9,12 @@ cmake -S . -B build-prod -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
 cmake --build build-prod -j8
 ```
 
-With tests + benchmarks (the default; needs `fypp` + an eplinalg reference on
-`CMAKE_PREFIX_PATH` — see [configure.md](configure.md)):
+With tests + benchmarks (the default; needs `fypp` on `PATH` and network access
+on the first configure, which downloads the eplinalg baselines — see
+[configure.md](configure.md)):
 
 ```bash
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
-    -DCMAKE_PREFIX_PATH=/opt/eplinalg-q
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j8
 ```
 

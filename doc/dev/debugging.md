@@ -22,8 +22,7 @@ index, `uplo`/`trans` mishandling):
 ```bash
 cmake -S . -B build-asan -DCMAKE_BUILD_TYPE=Debug \
     -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" \
-    -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" \
-    -DCMAKE_PREFIX_PATH=/opt/eplinalg-e
+    -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"
 cmake --build build-asan -j8
 BLAS_FUZZ_SEED=42 ctest --test-dir build-asan -L fuzz -R <routine>
 ```

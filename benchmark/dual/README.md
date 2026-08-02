@@ -18,14 +18,15 @@ wall time (ns/call)** and the ratio **par / reference, smaller = faster**.
 
 ## Prerequisites (once)
 
-1. **An `eplinalg` reference on `CMAKE_PREFIX_PATH`** for each precision you'll
-   time — see the top-level [`README.md`](../../README.md) "Running the tests /
-   bench" for the per-target install. `e`→kind10, `q`→kind16, `m`→multifloats.
+1. **An `eplinalg` reference for each precision you'll time.** Nothing to do by
+   hand: configuring with tests enabled downloads the baseline release tarball
+   per built precision into the build tree. See
+   [`doc/dev/configure.md`](../../doc/dev/configure.md) for the pin and the
+   escape hatch if you need to supply your own.
 2. **Configure with tests enabled** (the default). The harness links the *test*
    archives, so `-DBUILD_TESTING=ON` must be in effect:
    ```bash
-   cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
-       -DCMAKE_PREFIX_PATH=/opt/eplinalg-e   # ;/opt/eplinalg-q;/opt/eplinalg-m as needed
+   cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
    ```
    The configure log must say `tests enabled for target <t>` for every family you
    want to sweep — otherwise the `mig` archive and refblas below won't build.
@@ -152,9 +153,10 @@ collapsible appendix listing every flagged cell worst-first.
   consumer binary didn't relink. `run_dual.sh` rebuilds by default; make sure you
   did **not** pass `SKIP_BUILD=1`.
 - **`refblas (libblas-gfortran) not found` / `mig archive missing`** → you
-  configured without `-DBUILD_TESTING=ON`, or the family's eplinalg reference
-  isn't on `CMAKE_PREFIX_PATH`. Re-check the configure log for `tests enabled for
-  target <t>`.
+  configured without `-DBUILD_TESTING=ON`, or the family's eplinalg baseline
+  didn't resolve — the fetch is skipped on a non-GNU Fortran compiler, and 404s
+  on a GNU major other than 12 or 15. Re-check the configure log for `tests
+  enabled for target <t>`.
 - **`m` family link errors about `lto1` / bytecode version** → the netlib `mig`
   leg uses the gfortran-15-pinned multifloats runtime, which can't link into a
   newer-gcc driver. `run_dual.sh` recompiles that runtime **non-LTO** with

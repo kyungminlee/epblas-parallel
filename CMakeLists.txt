@@ -78,10 +78,10 @@ endif()
 # PREFIX (the real+complex routine-letter pair) names our CMake targets
 # AND archive files, following eplinalg's v0.8.0 convention where
 # package, target, and file name agree (`eyblas`, `eplinalg::eyblas`,
-# `libeyblas-gfortran-15.a`). The eplinalg baseline pin (>= v0.8.0)
-# uses the same two-letter names, so the one PREFIX table also names
-# the baseline packages/targets we consume (`find_package(eyblas)`,
-# `eplinalg::eyblas`).
+# `libeyblas-gfortran-15.a`). The eplinalg baseline pin (>= v0.8.0,
+# currently v0.19.0) uses the same two-letter names, so the one PREFIX
+# table also names the baseline packages/targets we consume
+# (`find_package(eyblas)`, `eplinalg::eyblas`).
 set(EPBLAS_PARALLEL_KNOWN_TARGETS kind10 kind16 multifloats)
 set(EPBLAS_PARALLEL_PREFIX_kind10       ey)
 set(EPBLAS_PARALLEL_PREFIX_kind16       qx)
@@ -92,7 +92,7 @@ set(EPBLAS_PARALLEL_PREFIX_multifloats  mw)
 # their own Config does NOT find_dependency — siblings are the consumer's
 # responsibility (see eplinalg CONTEXT §"No sibling-deps inside eplinalg").
 # These must be find_package'd before the baseline so its imported targets
-# resolve. As of the v0.8.0 baseline all three entries are empty — the
+# resolve. As of the v0.19.0 baseline all three entries are empty — the
 # multifloats baseline folded its la_constants_mf/la_xisnan_mf helpers
 # into the archive, and every per-precision Config find_dependency's the
 # only thing it links (eplinalgStdBlas). The mechanism stays for future
@@ -166,17 +166,38 @@ function(_epblas_add_multifloats_subdir)
         include(FetchContent)
         set(MULTIFLOATS_GIT_REPO "https://github.com/kyungminlee/multifloats.git"
             CACHE STRING "Git URL for the multifloats library")
-        set(MULTIFLOATS_GIT_TAG "v0.8.1"
+        set(MULTIFLOATS_GIT_TAG "v0.11.0"
             CACHE STRING "Git tag/branch/commit for multifloats (>= v0.8.1)")
         message(STATUS "epblas-parallel: fetching multifloats from ${MULTIFLOATS_GIT_REPO} (${MULTIFLOATS_GIT_TAG})")
-        FetchContent_Declare(multifloats_fetch
-            GIT_REPOSITORY ${MULTIFLOATS_GIT_REPO}
-            GIT_TAG        ${MULTIFLOATS_GIT_TAG}
-        )
-        FetchContent_Populate(multifloats_fetch)
-        add_subdirectory(
-            ${multifloats_fetch_SOURCE_DIR}
-            ${CMAKE_CURRENT_BINARY_DIR}/_mf EXCLUDE_FROM_ALL)
+        # Both branches must end with multifloats added at
+        # ${CMAKE_CURRENT_BINARY_DIR}/_mf and EXCLUDE_FROM_ALL — the
+        # install(SCRIPT ...) below reaches into that binary dir by path.
+        #
+        # CMake 3.28 gained EXCLUDE_FROM_ALL on FetchContent_Declare, which is
+        # what lets FetchContent_MakeAvailable do the whole job. Below that we
+        # need the manual Populate + add_subdirectory, but the single-argument
+        # FetchContent_Populate is deprecated as of CMake 3.30 (CMP0169) and is
+        # slated for removal, so it must not run on a CMake that offers the
+        # supported spelling. Declared floor here is 3.25; drop the OLD branch
+        # when that moves to >= 3.28.
+        if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.28)
+            FetchContent_Declare(multifloats_fetch
+                GIT_REPOSITORY ${MULTIFLOATS_GIT_REPO}
+                GIT_TAG        ${MULTIFLOATS_GIT_TAG}
+                BINARY_DIR     ${CMAKE_CURRENT_BINARY_DIR}/_mf
+                EXCLUDE_FROM_ALL
+            )
+            FetchContent_MakeAvailable(multifloats_fetch)
+        else()
+            FetchContent_Declare(multifloats_fetch
+                GIT_REPOSITORY ${MULTIFLOATS_GIT_REPO}
+                GIT_TAG        ${MULTIFLOATS_GIT_TAG}
+            )
+            FetchContent_Populate(multifloats_fetch)
+            add_subdirectory(
+                ${multifloats_fetch_SOURCE_DIR}
+                ${CMAKE_CURRENT_BINARY_DIR}/_mf EXCLUDE_FROM_ALL)
+        endif()
     endif()
 
     # add_subdirectory(... EXCLUDE_FROM_ALL) excludes multifloats from
