@@ -7,6 +7,73 @@ semantics (minor = feature, patch = fix).
 
 ## [Unreleased]
 
+### Fixed
+- The installed `epblas-parallel` package is now actually consumable. Building
+  the shipped `example/` against an install tree failed at all three stages,
+  none of which in-tree CI could see (its tests include from the build tree and
+  link through the gfortran driver):
+  - `epblas-parallelConfig.cmake` imposed the whole C++ half of the package on
+    every consumer whenever the multifloats target was built: it demanded the
+    OpenMP `CXX` component and `find_dependency(multifloats)` unconditionally,
+    so a `project(... LANGUAGES C)` consumer could not configure at all — even
+    one linking nothing but `epblas-parallel::eyblas`. The C++ dependencies are
+    now resolved only when the consumer has `CXX` enabled, and the `mw` targets
+    moved to their own export set (`epblas-parallelCxxTargets.cmake`) so that
+    skipping them leaves the C targets fully usable instead of setting
+    `epblas-parallel_FOUND` to `FALSE` for the entire package.
+  - A Fortran-only consumer — `project(... LANGUAGES Fortran)`, the shape
+    `doc/user/usage.md` documents as primary — could not use the package at
+    all: every exported target names `OpenMP::OpenMP_C`, which `FindOpenMP`
+    cannot produce for a language `project()` never enabled, so `find_package`
+    succeeded and the generate step then failed on a missing imported target.
+    The Config now probes OpenMP with a language the consumer actually has
+    (`Fortran` or `CXX`) and forwards `OpenMP::OpenMP_C` to it; the runtime is
+    the same library either way, and `-fopenmp` stays scoped by
+    `$<COMPILE_LANGUAGE:…>` so nothing leaks into the wrong compiler.
+  - `epblas-openblas`, the A/B reference package, was unusable for the same
+    reasons and additionally resolved no dependencies at all — its Config
+    included the Targets file directly, so `find_package(epblas-openblas)` set
+    `epblas-openblas_FOUND` to `FALSE` on a missing `multifloats::multifloats`
+    even for a consumer wanting only `::eyblas`. It now carries the same
+    OpenMP resolution and the same C / C++ export split as
+    `epblas-parallel`.
+  - `install(TARGETS)` had no `INCLUDES DESTINATION`, leaving the installed
+    `epblas-parallel/version.h` unreachable (`#include` failed for every
+    consumer).
+  - The overlay archives call `sqrt`/`sqrtl` but did not link `m`, so consumers
+    hit `undefined reference to sqrtl` from `enrm2`, `eynrm2`, `yrotg`,
+    `yhemv`, `espmv`, and `yhpmv`. All three overlays now carry `m` in their
+    public link interface.
+
+### Added
+- `example/fortran/`, a Fortran-only standalone consumer beside the existing
+  C one. CI now installs the build and drives both examples against the
+  install tree, so the consumer path that all of the above broke on is
+  guarded for each language shape.
+
+### Changed
+- Dependency pins moved to current releases: the eplinalg baseline
+  (`EPLINALG_BASELINE_VERSION`) v0.8.0 → v0.19.0 and `MULTIFLOATS_GIT_TAG`
+  v0.8.1 → v0.11.0. Both are drop-in: the baseline exports the same package
+  names, imported targets, and symbol sets, and the multifloats C API is
+  unchanged.
+- Developer documentation now describes the baseline as fetched automatically
+  at configure time rather than staged and installed by hand. The old
+  `migrator stage` + `CMAKE_PREFIX_PATH=/opt/eplinalg-*` recipe survives only
+  as the `-DEPBLAS_PARALLEL_FETCH_BASELINE=OFF` escape hatch, and
+  `doc/dev/configure.md` gains a `multifloats` section covering
+  `MULTIFLOATS_GIT_TAG` / `MULTIFLOATS_DIR` /
+  `EPBLAS_PARALLEL_USE_SYSTEM_MULTIFLOATS`.
+- `EPLINALG_BASELINE_MPI` now defaults to `intelmpi`, the flavour CI validates
+  against, instead of `mpich`, which matched neither CI nor a typical developer
+  box. The flavour only selects which release asset is downloaded; the baseline
+  packages this project consumes carry no MPI in their link interface, so no
+  MPI implementation needs to be installed for any value.
+- multifloats is fetched with `FetchContent_MakeAvailable` on CMake ≥ 3.28.
+  The single-argument `FetchContent_Populate` path is deprecated (CMP0169) and
+  slated for removal; it is now used only on the 3.25–3.27 range that has no
+  alternative.
+
 ## [0.15.0] - 2026-07-24
 
 ### Changed

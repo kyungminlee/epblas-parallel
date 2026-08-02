@@ -1,7 +1,7 @@
 # epblas-parallel
 
 Hand-written extended-precision BLAS overlays for the
-[eplinalg](../eplinalg/) stack.
+[eplinalg](https://github.com/kyungminlee/eplinalg) stack.
 
 `eplinalg` produces serial extended-precision archives by mechanical
 type-rewrite of Netlib BLAS/LAPACK source — correct but unblocked and serial.
@@ -68,5 +68,6 @@ benchmark/
 ├── dual/           ← in-process dual-link perf harness
 ├── gen_dual_harnesses.py       ← dual-harness generator
 └── _perf_harness/  ← perf harness Python package
-example/            ← minimal downstream consumer
+example/            ← minimal downstream consumer (C)
+└── fortran/        ← the same, from a Fortran-only project
 ```

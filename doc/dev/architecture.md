@@ -80,6 +80,7 @@ benchmark/dual/                      in-process dual-link sweep harness
 benchmark/gen_dual_harnesses.py      dual-harness generator
 benchmark/_perf_harness/             perf harness Python package
 doc/dev/benchmark/results.md         committed perf scoreboard
-example/                         minimal downstream consumer
+example/                         minimal downstream consumer (C)
+example/fortran/                 the same, from a Fortran-only project
 cmake/                           Config.cmake.in templates + Fortran/baseline helpers
 ```

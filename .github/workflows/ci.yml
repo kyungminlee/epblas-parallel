@@ -101,6 +101,31 @@ jobs:
       - name: Build
         run: cmake --build build -j$(nproc)
 
+      - name: Install and consume the install tree
+        # Regression guard for the downstream consumer path. Everything else in
+        # this job builds in-tree, which hides install/export defects: in-tree
+        # tests include from the build tree and link through the gfortran
+        # driver (so a missing INCLUDES DESTINATION or a missing libm is
+        # invisible). Both examples must configure, compile, link, and run
+        # against nothing but the install tree, and their project() language
+        # sets are the whole point: example/ is `LANGUAGES C` and
+        # example/fortran/ is `LANGUAGES Fortran`. Each shape broke on a
+        # different exported-target dependency, so testing one does not cover
+        # the other.
+        timeout-minutes: 10
+        run: |
+          cmake --install build --prefix "$PWD/_install"
+          cmake -S example -B build-example \
+            -DCMAKE_C_COMPILER=${{ matrix.compiler.cc }} \
+            -DCMAKE_PREFIX_PATH="$PWD/_install"
+          cmake --build build-example -j$(nproc)
+          ./build-example/scale
+          cmake -S example/fortran -B build-example-fortran \
+            -DCMAKE_Fortran_COMPILER=${{ matrix.compiler.fc }} \
+            -DCMAKE_PREFIX_PATH="$PWD/_install"
+          cmake --build build-example-fortran -j$(nproc)
+          ./build-example-fortran/fscale
+
       - name: Run ctest (lint)
         # Static-source guards (label "lint"): the int-is-boundary-only rule
         # (epblas_parallel_int_boundary_guard) and any sibling checks. Seed-

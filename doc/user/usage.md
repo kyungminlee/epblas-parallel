@@ -10,7 +10,7 @@ target_link_libraries(myapp PRIVATE epblas-parallel::qxblas)  # kind16 overlay
 `epblas-parallel::{ey,qx,mw}blas` is an INTERFACE composite that
 `--whole-archive`-wraps the overlay archive, so every Fortran-callable symbol
 lands in your binary. The overlay covers the full eplinalg baseline surface
-(`eplinalg::{ey,qx,mw}blas` at the pinned v0.8.0), so the composite is a
+(`eplinalg::{ey,qx,mw}blas` at the pinned v0.19.0), so the composite is a
 **drop-in replacement** — same symbols, faster implementations.
 `find_package(epblas-parallel)` does not chase any eplinalg package; production
 consumers do not need eplinalg installed.
@@ -22,6 +22,21 @@ Pick the target for your precision — see [api/](api/index.md) for the naming:
 | `epblas-parallel::eyblas` | kind10 | 80-bit `long double` |
 | `epblas-parallel::qxblas` | kind16 | `__float128` |
 | `epblas-parallel::mwblas` | multifloats | double-double |
+
+## Enabled languages
+
+`find_package(epblas-parallel)` needs at least one of `C`, `Fortran`, or `CXX`
+in your `project()` — it resolves the OpenMP runtime through whichever you
+have, so a Fortran-only or C-only project is fine and needs no extra
+languages.
+
+`epblas-parallel::mwblas` is the one exception: the multifloats overlay is C++
+underneath, so it appears only when `CXX` is enabled. Without it you get a
+STATUS line saying the `mw` targets are unavailable, and `::eyblas` / `::qxblas`
+keep working normally.
+
+Two complete, buildable consumers ship in the repo: `example/` (C) and
+`example/fortran/` (Fortran). `epblas-openblas` below follows the same rules.
 
 ## Falling back to the serial baseline
 
