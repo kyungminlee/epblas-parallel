@@ -77,17 +77,52 @@ endif()
 # block can be skipped: a Targets file with a missing imported reference
 # sets epblas-parallel_FOUND to FALSE, which would take the C targets down
 # with it.
+#
+# Everything here is resolved SOFTLY — plain find_package(QUIET), never
+# find_dependency. That is deliberate and it is the whole point of the block:
+# find_dependency forwards the consumer's REQUIRED and aborts the Config with
+# epblas-parallel_FOUND = FALSE, so an unusable multifloats would take the ey
+# and qx targets down with it even though they have nothing to do with
+# multifloats. Missing C++ deps must degrade to "mw unavailable", exactly like
+# CXX not being enabled at all, never to "package not found".
+#
+# This is not a hypothetical: multifloats' own Config matches on the consumer's
+# C++ compiler tag when the bundled build used LTO, so a consumer compiling
+# with a different C++ compiler lands here and would otherwise lose ey/qx as
+# collateral. (Such a consumer wants a non-LTO multifloats,
+# -DMULTIFLOATS_USE_LTO=OFF.)
 if(@EPBLAS_PARALLEL_REQUIRES_CXX@)
     if("CXX" IN_LIST _epblas_parallel_languages)
-        find_dependency(OpenMP COMPONENTS CXX)
-        # mwblas_parallel PUBLIC-links multifloats::multifloats; the
-        # IMPORTED target must exist on the consumer side. multifloats is
-        # installed alongside this package by default. Note that its Config
-        # matches on the consumer's C++ compiler tag when the bundled build
-        # used LTO — a mismatched compiler needs a non-LTO multifloats
-        # (-DMULTIFLOATS_USE_LTO=OFF).
-        @EPBLAS_PARALLEL_CXX_DEPENDENCIES@
-        include("${CMAKE_CURRENT_LIST_DIR}/epblas-parallelCxxTargets.cmake")
+        set(_epblas_parallel_cxx_missing "")
+
+        find_package(OpenMP QUIET COMPONENTS CXX)
+        if(NOT OpenMP_CXX_FOUND)
+            list(APPEND _epblas_parallel_cxx_missing "OpenMP (CXX)")
+        endif()
+
+        # mwblas_parallel PUBLIC-links multifloats::multifloats; the IMPORTED
+        # target must exist on the consumer side. multifloats is installed
+        # alongside this package by default.
+        foreach(_epblas_parallel_pkg @EPBLAS_PARALLEL_CXX_PACKAGES@)
+            find_package(${_epblas_parallel_pkg} QUIET)
+            if(NOT ${_epblas_parallel_pkg}_FOUND)
+                list(APPEND _epblas_parallel_cxx_missing ${_epblas_parallel_pkg})
+            endif()
+        endforeach()
+        unset(_epblas_parallel_pkg)
+
+        if(_epblas_parallel_cxx_missing)
+            list(JOIN _epblas_parallel_cxx_missing ", " _epblas_parallel_cxx_missing_str)
+            message(STATUS
+                "epblas-parallel: the mw (multifloats) targets stay unavailable "
+                "— could not resolve: ${_epblas_parallel_cxx_missing_str}. The "
+                "ey/qx targets are unaffected.")
+            unset(_epblas_parallel_cxx_missing_str)
+        else()
+            include("${CMAKE_CURRENT_LIST_DIR}/epblas-parallelCxxTargets.cmake")
+        endif()
+
+        unset(_epblas_parallel_cxx_missing)
     else()
         message(STATUS
             "epblas-parallel: CXX is not an enabled language here — the mw "

@@ -58,12 +58,40 @@ if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/epblas-openblasTargets.cmake")
     include("${CMAKE_CURRENT_LIST_DIR}/epblas-openblasTargets.cmake")
 endif()
 
-# The mw reference archive only.
+# The mw reference archive only. Resolved softly with find_package(QUIET)
+# rather than find_dependency, so that an unusable multifloats degrades to "mw
+# unavailable" instead of failing the whole package and taking ey/qx with it —
+# see the equivalent block in epblas-parallelConfig.cmake.in for why that case
+# is reachable in practice.
 if(@EPBLAS_OPENBLAS_REQUIRES_CXX@)
     if("CXX" IN_LIST _epblas_openblas_languages)
-        find_dependency(OpenMP COMPONENTS CXX)
-        @EPBLAS_OPENBLAS_CXX_DEPENDENCIES@
-        include("${CMAKE_CURRENT_LIST_DIR}/epblas-openblasCxxTargets.cmake")
+        set(_epblas_openblas_cxx_missing "")
+
+        find_package(OpenMP QUIET COMPONENTS CXX)
+        if(NOT OpenMP_CXX_FOUND)
+            list(APPEND _epblas_openblas_cxx_missing "OpenMP (CXX)")
+        endif()
+
+        foreach(_epblas_openblas_pkg @EPBLAS_OPENBLAS_CXX_PACKAGES@)
+            find_package(${_epblas_openblas_pkg} QUIET)
+            if(NOT ${_epblas_openblas_pkg}_FOUND)
+                list(APPEND _epblas_openblas_cxx_missing ${_epblas_openblas_pkg})
+            endif()
+        endforeach()
+        unset(_epblas_openblas_pkg)
+
+        if(_epblas_openblas_cxx_missing)
+            list(JOIN _epblas_openblas_cxx_missing ", " _epblas_openblas_cxx_missing_str)
+            message(STATUS
+                "epblas-openblas: the mw reference archive stays unavailable — "
+                "could not resolve: ${_epblas_openblas_cxx_missing_str}. The "
+                "ey/qx ones are unaffected.")
+            unset(_epblas_openblas_cxx_missing_str)
+        else()
+            include("${CMAKE_CURRENT_LIST_DIR}/epblas-openblasCxxTargets.cmake")
+        endif()
+
+        unset(_epblas_openblas_cxx_missing)
     else()
         message(STATUS
             "epblas-openblas: CXX is not an enabled language here — the mw "

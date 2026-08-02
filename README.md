@@ -69,5 +69,6 @@ benchmark/
 ├── gen_dual_harnesses.py       ← dual-harness generator
 └── _perf_harness/  ← perf harness Python package
 example/            ← minimal downstream consumer (C)
-└── fortran/        ← the same, from a Fortran-only project
+├── fortran/        ← the same, from a Fortran-only project
+└── cxx/            ← the same, from a C+CXX project linking the mw overlay
 ```

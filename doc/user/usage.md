@@ -35,8 +35,16 @@ underneath, so it appears only when `CXX` is enabled. Without it you get a
 STATUS line saying the `mw` targets are unavailable, and `::eyblas` / `::qxblas`
 keep working normally.
 
-Two complete, buildable consumers ship in the repo: `example/` (C) and
-`example/fortran/` (Fortran). `epblas-openblas` below follows the same rules.
+The same holds when `CXX` *is* enabled but the C++ dependencies do not resolve —
+most plausibly multifloats, whose Config keys on the consumer's C++ compiler tag
+when it was built with LTO. `find_package(epblas-parallel REQUIRED)` still
+succeeds; you get a STATUS line naming what was missing, only `::mwblas` goes
+away, and `::eyblas` / `::qxblas` are unaffected. If you do want `mw` in that
+case, install multifloats with `-DMULTIFLOATS_USE_LTO=OFF`.
+
+Three complete, buildable consumers ship in the repo: `example/` (C),
+`example/fortran/` (Fortran), and `example/cxx/` (C + CXX, linking `::mwblas`).
+`epblas-openblas` below follows the same rules.
 
 ## Falling back to the serial baseline
 

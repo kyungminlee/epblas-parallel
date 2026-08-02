@@ -82,5 +82,6 @@ benchmark/_perf_harness/             perf harness Python package
 doc/dev/benchmark/results.md         committed perf scoreboard
 example/                         minimal downstream consumer (C)
 example/fortran/                 the same, from a Fortran-only project
+example/cxx/                     the same, from a C+CXX project linking mw
 cmake/                           Config.cmake.in templates + Fortran/baseline helpers
 ```

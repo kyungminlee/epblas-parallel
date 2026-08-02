@@ -44,12 +44,26 @@ semantics (minor = feature, patch = fix).
     hit `undefined reference to sqrtl` from `enrm2`, `eynrm2`, `yrotg`,
     `yhemv`, `espmv`, and `yhpmv`. All three overlays now carry `m` in their
     public link interface.
+- A `CXX`-enabled consumer whose C++ dependencies do not resolve no longer
+  loses the whole package. Both Configs resolved their C++ half with
+  `find_dependency`, which forwards the consumer's `REQUIRED` and aborts with
+  `<pkg>_FOUND = FALSE` — so an unusable multifloats took `::eyblas` and
+  `::qxblas` down with it despite having nothing to do with them. That case is
+  reachable in practice: multifloats' Config keys on the consumer's C++
+  compiler tag when the bundled build used LTO. The C++ dependencies are now
+  resolved softly with `find_package(… QUIET)`, and a miss degrades to the same
+  outcome as `CXX` not being enabled at all — a STATUS line naming what was
+  missing, and an unavailable `mw`.
 
 ### Added
 - `example/fortran/`, a Fortran-only standalone consumer beside the existing
-  C one. CI now installs the build and drives both examples against the
-  install tree, so the consumer path that all of the above broke on is
-  guarded for each language shape.
+  C one, and `example/cxx/`, a `LANGUAGES C CXX` one linking `::mwblas`
+  alongside `::eyblas`. CI now installs the build and drives all three examples
+  against the install tree, so the consumer path that all of the above broke on
+  is guarded for each language shape. The C++ one is the only consumer that
+  reaches the second export set (`epblas-parallelCxxTargets.cmake`) at all, and
+  linking both targets is what makes a regression to package-wide failure
+  visible.
 
 ### Changed
 - Dependency pins moved to current releases: the eplinalg baseline

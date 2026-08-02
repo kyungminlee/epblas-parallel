@@ -458,11 +458,14 @@ if(_epblas_parallel_install_targets OR _epblas_parallel_cxx_install_targets)
     # flag AND on the consumer having CXX enabled, because only the mw
     # overlay needs any of it. See the comment block at the top of
     # cmake/epblas-parallelConfig.cmake.in.
+    # A list of package NAMES, not a code fragment: the Config resolves them
+    # with find_package(QUIET) so a missing one degrades to "mw unavailable"
+    # rather than failing the package outright.
     set(EPBLAS_PARALLEL_REQUIRES_CXX FALSE)
-    set(EPBLAS_PARALLEL_CXX_DEPENDENCIES "")
+    set(EPBLAS_PARALLEL_CXX_PACKAGES "")
     if(_epblas_parallel_cxx_install_targets)
         set(EPBLAS_PARALLEL_REQUIRES_CXX TRUE)
-        set(EPBLAS_PARALLEL_CXX_DEPENDENCIES "find_dependency(multifloats)")
+        set(EPBLAS_PARALLEL_CXX_PACKAGES "multifloats")
         install(TARGETS ${_epblas_parallel_cxx_install_targets}
             EXPORT epblas-parallelCxxTargets
             ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
@@ -508,11 +511,13 @@ if(_epblas_openblas_install_targets OR _epblas_openblas_cxx_install_targets)
         )
     endif()
 
+    # Package names, resolved softly by the Config — see the epblas-parallel
+    # block above.
     set(EPBLAS_OPENBLAS_REQUIRES_CXX FALSE)
-    set(EPBLAS_OPENBLAS_CXX_DEPENDENCIES "")
+    set(EPBLAS_OPENBLAS_CXX_PACKAGES "")
     if(_epblas_openblas_cxx_install_targets)
         set(EPBLAS_OPENBLAS_REQUIRES_CXX TRUE)
-        set(EPBLAS_OPENBLAS_CXX_DEPENDENCIES "find_dependency(multifloats)")
+        set(EPBLAS_OPENBLAS_CXX_PACKAGES "multifloats")
         install(TARGETS ${_epblas_openblas_cxx_install_targets}
             EXPORT epblas-openblasCxxTargets
             ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
