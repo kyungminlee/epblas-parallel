@@ -1,9 +1,13 @@
 /* Consumer of the multifloats (mw) overlay from a project with CXX enabled.
  *
- * The overlay is C++ underneath, so its targets ship in a second export set
- * that only a CXX-enabled consumer includes. Linking eyblas alongside it keeps
- * both export sets in one link line: if resolving the C++ half ever regresses
- * to failing the whole package again, this stops finding eyblas too.
+ * The overlay is C++ underneath, so its targets ship in a second export set,
+ * included only once the C++ dependencies resolve. Linking eyblas alongside it
+ * keeps both export sets in one link line: if resolving the C++ half ever
+ * regresses to failing the whole package again, this stops finding eyblas too.
+ *
+ * The source is C, not C++, and deliberately so: it is the same translation
+ * unit a LANGUAGES C consumer would write. What CXX buys here is the link
+ * step, and nothing in this file depends on it.
  *
  * mw is real double-double: one element is two doubles (hi, lo), so x[0], x[2],
  * x[4] are the high parts of the three elements. (wscal_ is the complex one --

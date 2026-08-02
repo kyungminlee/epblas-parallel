@@ -17,9 +17,9 @@ semantics (minor = feature, patch = fix).
     OpenMP `CXX` component and `find_dependency(multifloats)` unconditionally,
     so a `project(... LANGUAGES C)` consumer could not configure at all — even
     one linking nothing but `epblas-parallel::eyblas`. The C++ dependencies are
-    now resolved only when the consumer has `CXX` enabled, and the `mw` targets
-    moved to their own export set (`epblas-parallelCxxTargets.cmake`) so that
-    skipping them leaves the C targets fully usable instead of setting
+    now resolved in a block of their own, and the `mw` targets moved to their
+    own export set (`epblas-parallelCxxTargets.cmake`) so that skipping them
+    leaves the C targets fully usable instead of setting
     `epblas-parallel_FOUND` to `FALSE` for the entire package.
   - A Fortran-only consumer — `project(... LANGUAGES Fortran)`, the shape
     `doc/user/usage.md` documents as primary — could not use the package at
@@ -51,9 +51,30 @@ semantics (minor = feature, patch = fix).
   `::qxblas` down with it despite having nothing to do with them. That case is
   reachable in practice: multifloats' Config keys on the consumer's C++
   compiler tag when the bundled build used LTO. The C++ dependencies are now
-  resolved softly with `find_package(… QUIET)`, and a miss degrades to the same
-  outcome as `CXX` not being enabled at all — a STATUS line naming what was
-  missing, and an unavailable `mw`.
+  resolved softly with `find_package(… QUIET)`, and a miss degrades to a STATUS
+  line naming what was missing plus an unavailable `mw`, never to a failed
+  package.
+- `epblas-parallel::mwblas` and `epblas-openblas::mwblas` no longer require the
+  consumer to enable `CXX`. The overlay is C++ inside, but its exported surface
+  is the same Fortran-callable BLAS ABI as `ey` and `qx`, so a `LANGUAGES C` or
+  `LANGUAGES Fortran` project had no business losing a third of the package to
+  a packaging detail — especially not the Fortran-only shape `doc/user/usage.md`
+  documents as primary. Two things had to change for that to hold:
+  - The archive's own C++ runtime symbols (`__cxa_guard_acquire` from the
+    runtime AVX2/FMA dispatch, `__gxx_personality_v0`) are now named in the
+    exported link interface. A C linker driver supplies no C++ runtime and the
+    consumer cannot be expected to know which one this archive was built
+    against, so leaving it implicit was a defect in the package rather than in
+    the consumer. The name is read out of `CMAKE_CXX_IMPLICIT_LINK_LIBRARIES`,
+    not hard-coded to `stdc++`, so a libc++ toolchain exports `c++`.
+  - `OpenMP::OpenMP_CXX`, which `mwblas` names and `FindOpenMP` cannot produce
+    without `CXX`, is now probe-and-forwarded exactly like `OpenMP::OpenMP_C`
+    above.
+
+  What remains is a capability check rather than a language check: the Config
+  asks only whether multifloats and OpenMP resolve, and degrades to the STATUS
+  line above when they do not — which is what a consumer on a multifloats old
+  enough to derive its LTO archive tag from `CXX` alone still gets.
 
 ### Added
 - `example/fortran/`, a Fortran-only standalone consumer beside the existing

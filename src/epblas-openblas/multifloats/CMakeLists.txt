@@ -146,5 +146,9 @@ if(OpenMP_CXX_FOUND)
     target_link_libraries(${LIB_PREFIX}blas_openblas PUBLIC OpenMP::OpenMP_CXX)
 endif()
 # multifloats supplies the float64x2 type + its libm surface (sqrtdd,
-# ldexpdd, c*dd, …); m for any residual double-precision libm calls.
-target_link_libraries(${LIB_PREFIX}blas_openblas PUBLIC multifloats m)
+# ldexpdd, c*dd, …); m for any residual double-precision libm calls; the C++
+# runtime for this archive's own C++ objects, which a C consumer's linker
+# driver does not supply — see the EPBLAS_CXX_RUNTIME_LIBRARIES block in the
+# top-level CMakeLists.txt.
+target_link_libraries(${LIB_PREFIX}blas_openblas
+    PUBLIC multifloats m ${EPBLAS_CXX_RUNTIME_LIBRARIES})

@@ -30,17 +30,21 @@ in your `project()` — it resolves the OpenMP runtime through whichever you
 have, so a Fortran-only or C-only project is fine and needs no extra
 languages.
 
-`epblas-parallel::mwblas` is the one exception: the multifloats overlay is C++
-underneath, so it appears only when `CXX` is enabled. Without it you get a
-STATUS line saying the `mw` targets are unavailable, and `::eyblas` / `::qxblas`
-keep working normally.
+That includes `epblas-parallel::mwblas`. The multifloats overlay is C++
+underneath, but its exported surface is the same Fortran-callable BLAS ABI as
+the other two, and the archive names the C++ runtime it was built against in
+its own link interface — so a `LANGUAGES C` or `LANGUAGES Fortran` project
+links it without enabling `CXX`. Enabling `CXX` is not required and does not
+change what you get.
 
-The same holds when `CXX` *is* enabled but the C++ dependencies do not resolve —
-most plausibly multifloats, whose Config keys on the consumer's C++ compiler tag
-when it was built with LTO. `find_package(epblas-parallel REQUIRED)` still
-succeeds; you get a STATUS line naming what was missing, only `::mwblas` goes
-away, and `::eyblas` / `::qxblas` are unaffected. If you do want `mw` in that
-case, install multifloats with `-DMULTIFLOATS_USE_LTO=OFF`.
+What `::mwblas` does need is its own dependencies: multifloats, and an OpenMP
+runtime. If either fails to resolve, `find_package(epblas-parallel REQUIRED)`
+still succeeds — you get a STATUS line naming what was missing, only
+`::mwblas` goes away, and `::eyblas` / `::qxblas` are unaffected. The usual
+cause is multifloats itself: its Config selects the installed archive by
+compiler tag when it was built with LTO, so a mismatched compiler, or a
+multifloats old enough to derive that tag from `CXX` alone, lands here.
+Installing multifloats with `-DMULTIFLOATS_USE_LTO=OFF` resolves both.
 
 Three complete, buildable consumers ship in the repo: `example/` (C),
 `example/fortran/` (Fortran), and `example/cxx/` (C + CXX, linking `::mwblas`).

@@ -168,6 +168,13 @@ target_link_libraries(${LIB_PREFIX}blas_parallel PUBLIC multifloats)
 # sqrtdd/fabsdd, not the scalar fallbacks). See kind10 for why PUBLIC.
 target_link_libraries(${LIB_PREFIX}blas_parallel PUBLIC m)
 
+# The C++ runtime this archive's own objects need — static-local guards from
+# the runtime dispatch below, and the personality routine. PUBLIC because a C
+# consumer's linker driver supplies neither and cannot be expected to know
+# which runtime we were built against. See the EPBLAS_CXX_RUNTIME_LIBRARIES
+# block in the top-level CMakeLists.txt.
+target_link_libraries(${LIB_PREFIX}blas_parallel PUBLIC ${EPBLAS_CXX_RUNTIME_LIBRARIES})
+
 if(OpenMP_CXX_FOUND)
     target_link_libraries(${LIB_PREFIX}blas_parallel PUBLIC OpenMP::OpenMP_CXX)
 elseif(OpenMP_C_FOUND)

@@ -8,10 +8,16 @@
 #
 # Third separate project alongside ../ (C) and ../fortran/ (Fortran), for the
 # same reason they are separate from each other: the whole content of each test
-# is the language set in project(). This one is the only consumer that reaches
-# epblas-parallelCxxTargets.cmake at all — the other two exercise the path where
-# the C++ half is skipped, and a package can pass both of those while its C++
-# export set is broken or missing entirely.
+# is the language set in project(). This one is the only consumer that links
+# ::mwblas — i.e. the only one that reaches epblas-parallelCxxTargets.cmake at
+# all — and a package can pass the other two while its C++ export set is broken
+# or missing entirely.
+#
+# Note that CXX here is not a requirement of ::mwblas; the overlay links from a
+# plain C or Fortran driver too (it names its own C++ runtime, and the Config
+# forwards OpenMP::OpenMP_CXX off whatever language the consumer does have).
+# CXX is enabled because SOME consumer has to exercise the shape where the C++
+# half resolves natively rather than by forwarding.
 #
 # It also pins the softened dependency resolution: everything C++ in the Config
 # is resolved with find_package(QUIET), so if multifloats were unusable here the

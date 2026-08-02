@@ -14,15 +14,21 @@
 # Dependency resolution is split along the C / C++ line. The ey and qx
 # overlays are pure C; only the mw (multifloats) overlay drags in C++ —
 # its kernels PUBLIC-link OpenMP::OpenMP_CXX and multifloats::multifloats.
-# Those two must therefore be resolved ONLY when the consumer actually has
-# CXX enabled. Resolving them unconditionally makes a plain
-# `project(... LANGUAGES C)` consumer fail at find_package() time even if
-# it links nothing but epblas-parallel::eyblas: FindOpenMP cannot probe a
-# language project() never turned on, and multifloats keys its Config on
-# the consumer's CXX compiler tag. Skipping them instead leaves the mw
-# targets unusable (their Targets entries reference imported targets that
-# won't exist) while every C target keeps working — and a consumer that
-# wants mwblas gets it simply by adding CXX to project() LANGUAGES.
+# Those two are resolved separately, in their own block, and a failure
+# there costs only the mw targets: their Targets entries reference imported
+# targets that would not exist, and a Targets file with a missing reference
+# sets <pkg>_FOUND to FALSE for the WHOLE package. Hence two export sets.
+#
+# Note what the C++ block does NOT do: gate on `CXX` being an enabled
+# language. Requiring CXX would be a contract this package cannot justify —
+# the mw archive is C++ *inside*, but its exported surface is the same
+# Fortran-callable BLAS ABI as ey and qx, and it links from a plain C or
+# Fortran driver given the C++ runtime (which the archive now names itself)
+# and multifloats. A Fortran-only consumer is the documented primary use of
+# this package; it has no business losing one of the three precisions to a
+# packaging detail. So the block asks the only question that matters — can
+# the pieces be resolved here? — and degrades to "mw unavailable" when they
+# cannot, whatever the reason.
 
 include(CMakeFindDependencyMacro)
 
@@ -42,22 +48,22 @@ get_property(_epblas_parallel_languages GLOBAL PROPERTY ENABLED_LANGUAGES)
 # probe with a language they DO have and forward. `-fopenmp` stays
 # correctly scoped: FindOpenMP guards its INTERFACE_COMPILE_OPTIONS with
 # $<COMPILE_LANGUAGE:...>, so nothing leaks into the wrong compiler.
+set(_epblas_parallel_omp_lang "")
 if("C" IN_LIST _epblas_parallel_languages)
-    find_dependency(OpenMP COMPONENTS C)
-elseif("Fortran" IN_LIST _epblas_parallel_languages
-        OR "CXX" IN_LIST _epblas_parallel_languages)
-    if("Fortran" IN_LIST _epblas_parallel_languages)
-        set(_epblas_parallel_omp_lang Fortran)
-    else()
-        set(_epblas_parallel_omp_lang CXX)
-    endif()
+    set(_epblas_parallel_omp_lang C)
+elseif("Fortran" IN_LIST _epblas_parallel_languages)
+    set(_epblas_parallel_omp_lang Fortran)
+elseif("CXX" IN_LIST _epblas_parallel_languages)
+    set(_epblas_parallel_omp_lang CXX)
+endif()
+
+if(_epblas_parallel_omp_lang)
     find_dependency(OpenMP COMPONENTS ${_epblas_parallel_omp_lang})
     if(NOT TARGET OpenMP::OpenMP_C)
         add_library(OpenMP::OpenMP_C INTERFACE IMPORTED)
         set_target_properties(OpenMP::OpenMP_C PROPERTIES
             INTERFACE_LINK_LIBRARIES OpenMP::OpenMP_${_epblas_parallel_omp_lang})
     endif()
-    unset(_epblas_parallel_omp_lang)
 else()
     # No C, Fortran, or CXX. Every target here references OpenMP::OpenMP_C,
     # so nothing is usable — say so now rather than letting it surface as an
@@ -92,43 +98,60 @@ endif()
 # collateral. (Such a consumer wants a non-LTO multifloats,
 # -DMULTIFLOATS_USE_LTO=OFF.)
 if(@EPBLAS_PARALLEL_REQUIRES_CXX@)
-    if("CXX" IN_LIST _epblas_parallel_languages)
-        set(_epblas_parallel_cxx_missing "")
+    set(_epblas_parallel_cxx_missing "")
 
+    # OpenMP::OpenMP_CXX, by exactly the probe-and-forward above: with CXX
+    # enabled, ask FindOpenMP for it directly; without, forward it onto the
+    # component we could probe. Same justification as OpenMP::OpenMP_C — one
+    # runtime library, and the consumer is not compiling our #pragma omp, so
+    # all the target has to deliver is libgomp on the link line.
+    if("CXX" IN_LIST _epblas_parallel_languages)
         find_package(OpenMP QUIET COMPONENTS CXX)
         if(NOT OpenMP_CXX_FOUND)
             list(APPEND _epblas_parallel_cxx_missing "OpenMP (CXX)")
         endif()
-
-        # mwblas_parallel PUBLIC-links multifloats::multifloats; the IMPORTED
-        # target must exist on the consumer side. multifloats is installed
-        # alongside this package by default.
-        foreach(_epblas_parallel_pkg @EPBLAS_PARALLEL_CXX_PACKAGES@)
-            find_package(${_epblas_parallel_pkg} QUIET)
-            if(NOT ${_epblas_parallel_pkg}_FOUND)
-                list(APPEND _epblas_parallel_cxx_missing ${_epblas_parallel_pkg})
-            endif()
-        endforeach()
-        unset(_epblas_parallel_pkg)
-
-        if(_epblas_parallel_cxx_missing)
-            list(JOIN _epblas_parallel_cxx_missing ", " _epblas_parallel_cxx_missing_str)
-            message(STATUS
-                "epblas-parallel: the mw (multifloats) targets stay unavailable "
-                "— could not resolve: ${_epblas_parallel_cxx_missing_str}. The "
-                "ey/qx targets are unaffected.")
-            unset(_epblas_parallel_cxx_missing_str)
-        else()
-            include("${CMAKE_CURRENT_LIST_DIR}/epblas-parallelCxxTargets.cmake")
+    elseif(_epblas_parallel_omp_lang)
+        if(NOT TARGET OpenMP::OpenMP_CXX)
+            add_library(OpenMP::OpenMP_CXX INTERFACE IMPORTED)
+            set_target_properties(OpenMP::OpenMP_CXX PROPERTIES
+                INTERFACE_LINK_LIBRARIES OpenMP::OpenMP_${_epblas_parallel_omp_lang})
         endif()
-
-        unset(_epblas_parallel_cxx_missing)
     else()
-        message(STATUS
-            "epblas-parallel: CXX is not an enabled language here — the mw "
-            "(multifloats) targets stay unavailable; the C targets are "
-            "unaffected. Add CXX to your project() LANGUAGES to use them.")
+        list(APPEND _epblas_parallel_cxx_missing "OpenMP")
     endif()
+
+    # mwblas_parallel PUBLIC-links multifloats::multifloats; the IMPORTED
+    # target must exist on the consumer side. multifloats is installed
+    # alongside this package by default.
+    #
+    # A consumer with no CXX enabled reaches here too, and whether it resolves
+    # is multifloats' call, not ours: its Config picks the archive by compiler
+    # tag, falling back CXX -> C -> Fortran (the tag tracks the toolchain's LTO
+    # bytecode format, which is a property of the compiler version rather than
+    # of the language front end) and then to the portable non-LTO build. Older
+    # multifloats keyed the tag on CXX alone and simply misses here — which is
+    # a STATUS line and no mw, not a failure.
+    foreach(_epblas_parallel_pkg @EPBLAS_PARALLEL_CXX_PACKAGES@)
+        find_package(${_epblas_parallel_pkg} QUIET)
+        if(NOT ${_epblas_parallel_pkg}_FOUND)
+            list(APPEND _epblas_parallel_cxx_missing ${_epblas_parallel_pkg})
+        endif()
+    endforeach()
+    unset(_epblas_parallel_pkg)
+
+    if(_epblas_parallel_cxx_missing)
+        list(JOIN _epblas_parallel_cxx_missing ", " _epblas_parallel_cxx_missing_str)
+        message(STATUS
+            "epblas-parallel: the mw (multifloats) targets stay unavailable "
+            "— could not resolve: ${_epblas_parallel_cxx_missing_str}. The "
+            "ey/qx targets are unaffected.")
+        unset(_epblas_parallel_cxx_missing_str)
+    else()
+        include("${CMAKE_CURRENT_LIST_DIR}/epblas-parallelCxxTargets.cmake")
+    endif()
+
+    unset(_epblas_parallel_cxx_missing)
 endif()
 
+unset(_epblas_parallel_omp_lang)
 unset(_epblas_parallel_languages)

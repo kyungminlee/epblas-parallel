@@ -37,6 +37,33 @@ message(STATUS "epblas-parallel: Fortran compiler = "
 # (epblas_add_kind_archive / epblas_kernel_routines).
 include(EpblasKindHelpers)
 
+# ── C++ runtime for the mw overlays ───────────────────────────────────
+# The mw (multifloats) overlays are compiled C++, and their objects reference
+# the C++ runtime directly: static-local guards (__cxa_guard_acquire, from the
+# runtime AVX2/FMA dispatch) and __gxx_personality_v0. The C++ and Fortran
+# linker drivers add that runtime implicitly; the C driver adds nothing, so a
+# `project(... LANGUAGES C)` consumer linking mwblas fails on symbols it has no
+# way to attribute — it cannot repair the link without knowing which C++
+# runtime this archive was built against. That makes it a defect in the
+# package, not in the consumer, so the runtime is named in the exported link
+# interface.
+#
+# Read out of CMAKE_CXX_IMPLICIT_LINK_LIBRARIES rather than hard-coded to
+# `stdc++`, so a libc++ toolchain exports `c++` (+ `c++abi`). Naming the
+# PRODUCER's runtime is right even for a consumer whose own C++ compiler would
+# pick the other one — these objects were compiled against this one.
+#
+# (`m` is handled separately and per-overlay; all three need it, not just mw.)
+set(EPBLAS_CXX_RUNTIME_LIBRARIES "")
+foreach(_epblas_implicit_lib IN LISTS CMAKE_CXX_IMPLICIT_LINK_LIBRARIES)
+    if(_epblas_implicit_lib MATCHES "^(stdc\\+\\+|c\\+\\+|c\\+\\+abi|supc\\+\\+)$")
+        list(APPEND EPBLAS_CXX_RUNTIME_LIBRARIES "${_epblas_implicit_lib}")
+    endif()
+endforeach()
+unset(_epblas_implicit_lib)
+message(STATUS "epblas-parallel: C++ runtime for the mw overlays = "
+               "${EPBLAS_CXX_RUNTIME_LIBRARIES}")
+
 # ── Position-independent code / shared-library output ─────────────────
 # The overlay + reference archives are STATIC. Compiling them PIC is what
 # lets a consumer wrap the archive in `--whole-archive` and link it into a
