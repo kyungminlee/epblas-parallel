@@ -10,21 +10,90 @@
 # The overlays implement the gfortran BLAS ABI but contain no
 # Fortran-compiled objects, so the install is
 # consumer-compiler-independent and no tag detection is needed here.
+#
+# Dependency resolution is split along the C / C++ line. The ey and qx
+# overlays are pure C; only the mw (multifloats) overlay drags in C++ —
+# its kernels PUBLIC-link OpenMP::OpenMP_CXX and multifloats::multifloats.
+# Those two must therefore be resolved ONLY when the consumer actually has
+# CXX enabled. Resolving them unconditionally makes a plain
+# `project(... LANGUAGES C)` consumer fail at find_package() time even if
+# it links nothing but epblas-parallel::eyblas: FindOpenMP cannot probe a
+# language project() never turned on, and multifloats keys its Config on
+# the consumer's CXX compiler tag. Skipping them instead leaves the mw
+# targets unusable (their Targets entries reference imported targets that
+# won't exist) while every C target keeps working — and a consumer that
+# wants mwblas gets it simply by adding CXX to project() LANGUAGES.
 
 include(CMakeFindDependencyMacro)
 
-# OpenMP is an interface dep of every composite (libgomp lands in
-# the consumer's final link). Components are determined by which
-# targets this configure linked against — multifloats's C++ kernels
-# PUBLIC-link OpenMP::OpenMP_CXX, so its CXX component must be
-# requested or the IMPORTED target referenced by the installed
-# Targets file won't exist on the consumer side.
-find_dependency(OpenMP COMPONENTS @EPBLAS_PARALLEL_OPENMP_COMPONENTS@)
+get_property(_epblas_parallel_languages GLOBAL PROPERTY ENABLED_LANGUAGES)
 
-# Additional dependencies of overlay targets that were built into this
-# install. Currently: find_dependency(multifloats) when the multifloats
-# target is present (mwblas_parallel's INTERFACE_LINK_LIBRARIES
-# references multifloats::multifloats).
-@EPBLAS_PARALLEL_EXTRA_DEPENDENCIES@
+# ── C side: needed by every target in this package ────────────────────
+# OpenMP is an interface dep of every overlay: the runtime has to land in
+# the consumer's final link, and the exported targets name it as
+# OpenMP::OpenMP_C.
+#
+# A Fortran-only consumer is the headline use case — the overlays exist to
+# be drop-in replacements for the gfortran BLAS ABI, and the documented
+# example links them into a `main.f90`. Such a project has no C enabled, so
+# FindOpenMP cannot produce OpenMP::OpenMP_C at all. What the consumer
+# actually needs from that target is the OpenMP runtime on the link line,
+# and that runtime is the same library whichever language requests it, so
+# probe with a language they DO have and forward. `-fopenmp` stays
+# correctly scoped: FindOpenMP guards its INTERFACE_COMPILE_OPTIONS with
+# $<COMPILE_LANGUAGE:...>, so nothing leaks into the wrong compiler.
+if("C" IN_LIST _epblas_parallel_languages)
+    find_dependency(OpenMP COMPONENTS C)
+elseif("Fortran" IN_LIST _epblas_parallel_languages
+        OR "CXX" IN_LIST _epblas_parallel_languages)
+    if("Fortran" IN_LIST _epblas_parallel_languages)
+        set(_epblas_parallel_omp_lang Fortran)
+    else()
+        set(_epblas_parallel_omp_lang CXX)
+    endif()
+    find_dependency(OpenMP COMPONENTS ${_epblas_parallel_omp_lang})
+    if(NOT TARGET OpenMP::OpenMP_C)
+        add_library(OpenMP::OpenMP_C INTERFACE IMPORTED)
+        set_target_properties(OpenMP::OpenMP_C PROPERTIES
+            INTERFACE_LINK_LIBRARIES OpenMP::OpenMP_${_epblas_parallel_omp_lang})
+    endif()
+    unset(_epblas_parallel_omp_lang)
+else()
+    # No C, Fortran, or CXX. Every target here references OpenMP::OpenMP_C,
+    # so nothing is usable — say so now rather than letting it surface as an
+    # opaque generate-time error about a missing imported target.
+    message(WARNING
+        "epblas-parallel: none of C, Fortran, or CXX is enabled in this "
+        "project, so OpenMP cannot be probed and no epblas-parallel target "
+        "is usable. Add one to your project() LANGUAGES.")
+endif()
 
-include("${CMAKE_CURRENT_LIST_DIR}/epblas-parallelTargets.cmake")
+if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/epblas-parallelTargets.cmake")
+    include("${CMAKE_CURRENT_LIST_DIR}/epblas-parallelTargets.cmake")
+endif()
+
+# ── C++ side: needed only by the mw (multifloats) overlay ─────────────
+# Its targets live in their own Targets file precisely so that this whole
+# block can be skipped: a Targets file with a missing imported reference
+# sets epblas-parallel_FOUND to FALSE, which would take the C targets down
+# with it.
+if(@EPBLAS_PARALLEL_REQUIRES_CXX@)
+    if("CXX" IN_LIST _epblas_parallel_languages)
+        find_dependency(OpenMP COMPONENTS CXX)
+        # mwblas_parallel PUBLIC-links multifloats::multifloats; the
+        # IMPORTED target must exist on the consumer side. multifloats is
+        # installed alongside this package by default. Note that its Config
+        # matches on the consumer's C++ compiler tag when the bundled build
+        # used LTO — a mismatched compiler needs a non-LTO multifloats
+        # (-DMULTIFLOATS_USE_LTO=OFF).
+        @EPBLAS_PARALLEL_CXX_DEPENDENCIES@
+        include("${CMAKE_CURRENT_LIST_DIR}/epblas-parallelCxxTargets.cmake")
+    else()
+        message(STATUS
+            "epblas-parallel: CXX is not an enabled language here — the mw "
+            "(multifloats) targets stay unavailable; the C targets are "
+            "unaffected. Add CXX to your project() LANGUAGES to use them.")
+    endif()
+endif()
+
+unset(_epblas_parallel_languages)

@@ -160,6 +160,11 @@ set_source_files_properties(qtrmm_serial.c PROPERTIES COMPILE_OPTIONS "-falign-l
 # from libgcc.
 target_link_libraries(${LIB_PREFIX}blas_parallel PUBLIC quadmath)
 
+# libm for the plain-double sqrt calls the kernels still make (quadmath
+# only covers the __float128 sqrtq/cabsq side). See kind10 for why this
+# has to be PUBLIC.
+target_link_libraries(${LIB_PREFIX}blas_parallel PUBLIC m)
+
 if(OpenMP_C_FOUND)
     target_link_libraries(${LIB_PREFIX}blas_parallel PUBLIC OpenMP::OpenMP_C)
 endif()

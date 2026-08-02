@@ -214,6 +214,14 @@ if(OpenMP_C_FOUND)
     target_link_libraries(${LIB_PREFIX}blas_parallel PUBLIC OpenMP::OpenMP_C)
 endif()
 
+# libm: the kernels call sqrt/sqrtl (enrm2/eynrm2 finalize, yrotg, and the
+# hemv/spmv/hpmv diagonal paths). PUBLIC so `m` lands in the exported
+# INTERFACE_LINK_LIBRARIES — a downstream C consumer linking only this
+# package has no other reason to pull libm in, and gcc does not add it
+# implicitly. In-tree tests never caught this because they link through
+# the gfortran driver, which does.
+target_link_libraries(${LIB_PREFIX}blas_parallel PUBLIC m)
+
 # Symbols this archive REFERS to (and the future composite resolves):
 # the migrated archive renamed via objcopy in step 0b. We don't link
 # anything here — the static archive can carry unresolved externals;

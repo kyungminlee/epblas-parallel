@@ -320,6 +320,11 @@ foreach(_target IN LISTS EPBLAS_PARALLEL_BUILT_TARGETS)
         target_link_libraries(${_composite} INTERFACE OpenMP::OpenMP_C)
     endif()
 
+    # Generated version.h lives in the build tree; the INSTALL_INTERFACE half
+    # is supplied by INCLUDES DESTINATION on install(TARGETS) further down.
+    target_include_directories(${_composite} INTERFACE
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}/include>)
+
     # Use the namespaced alias inside $<LINK_LIBRARY:...>. install(EXPORT)
     # does NOT introspect generator-expression bodies — it copies them
     # verbatim. The bare target name `${_overlay}` would survive into the
@@ -395,45 +400,80 @@ install(DIRECTORY doc/user/
     DESTINATION ${CMAKE_INSTALL_DOCDIR}/user
     FILES_MATCHING PATTERN "*.md")
 
+# Two export sets, split on the C / C++ line. The mw overlay's targets
+# reference OpenMP::OpenMP_CXX and multifloats::multifloats; a Targets file
+# whose referenced imported targets are missing sets <pkg>_FOUND to FALSE,
+# which would take the ENTIRE package down for a C-only consumer that wanted
+# nothing but eyblas. Keeping mw in its own Targets file lets the Config
+# include it only when the consumer has CXX enabled, and leave the C half
+# fully functional otherwise.
 set(_epblas_parallel_install_targets "")
+set(_epblas_parallel_cxx_install_targets "")
 set(_epblas_openblas_install_targets "")
+set(_epblas_openblas_cxx_install_targets "")
 foreach(_target IN LISTS EPBLAS_PARALLEL_BUILT_TARGETS)
     set(_prefix "${EPBLAS_PARALLEL_PREFIX_${_target}}")
     foreach(_t ${_prefix}blas_parallel ${_prefix}blas ${_prefix}blas_shared)  # raw + composite + shared
         if(TARGET ${_t})
-            list(APPEND _epblas_parallel_install_targets ${_t})
+            if(_target STREQUAL "multifloats")
+                list(APPEND _epblas_parallel_cxx_install_targets ${_t})
+            else()
+                list(APPEND _epblas_parallel_install_targets ${_t})
+            endif()
         endif()
     endforeach()
     if(TARGET ${_prefix}blas_openblas)
-        list(APPEND _epblas_openblas_install_targets ${_prefix}blas_openblas)
+        if(_target STREQUAL "multifloats")
+            list(APPEND _epblas_openblas_cxx_install_targets ${_prefix}blas_openblas)
+        else()
+            list(APPEND _epblas_openblas_install_targets ${_prefix}blas_openblas)
+        endif()
     endif()
 endforeach()
 
-if(_epblas_parallel_install_targets)
-    install(TARGETS ${_epblas_parallel_install_targets}
-        EXPORT epblas-parallelTargets
-        ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
-        LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
-    )
-    install(EXPORT epblas-parallelTargets
-        FILE epblas-parallelTargets.cmake
-        NAMESPACE epblas-parallel::
-        DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/epblas-parallel
-    )
+if(_epblas_parallel_install_targets OR _epblas_parallel_cxx_install_targets)
+    # INCLUDES DESTINATION puts ${prefix}/include on the exported targets'
+    # INTERFACE_INCLUDE_DIRECTORIES. Without it the installed version.h
+    # (above) is on disk but unreachable — `#include
+    # <epblas-parallel/version.h>` fails for every consumer of the install
+    # tree, which in-tree tests never notice because they include straight
+    # from the build tree.
+    if(_epblas_parallel_install_targets)
+        install(TARGETS ${_epblas_parallel_install_targets}
+            EXPORT epblas-parallelTargets
+            ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+            LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+            INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
+        )
+        install(EXPORT epblas-parallelTargets
+            FILE epblas-parallelTargets.cmake
+            NAMESPACE epblas-parallel::
+            DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/epblas-parallel
+        )
+    endif()
 
-    # OpenMP components needed by the consumer. C is always required;
-    # CXX is required only when the multifloats target is built —
-    # multifloats's C++ kernels PUBLIC-link OpenMP::OpenMP_CXX, so its
-    # IMPORTED target must exist on the consumer side.
-    set(EPBLAS_PARALLEL_OPENMP_COMPONENTS "C")
-    set(EPBLAS_PARALLEL_EXTRA_DEPENDENCIES "")
-    if("multifloats" IN_LIST EPBLAS_PARALLEL_BUILT_TARGETS)
-        string(APPEND EPBLAS_PARALLEL_OPENMP_COMPONENTS " CXX")
-        # mwblas_parallel PUBLIC-links multifloats::multifloats; the
-        # IMPORTED target must exist on the consumer side or the
-        # Targets file fails to load. multifloats is installed
-        # alongside (see _epblas_add_multifloats_subdir above).
-        set(EPBLAS_PARALLEL_EXTRA_DEPENDENCIES "find_dependency(multifloats)")
+    # Which half of the generated Config's dependency resolution applies.
+    # OpenMP C is unconditional there; everything C++ (OpenMP CXX plus
+    # multifloats, plus the separate Targets file below) is gated on this
+    # flag AND on the consumer having CXX enabled, because only the mw
+    # overlay needs any of it. See the comment block at the top of
+    # cmake/epblas-parallelConfig.cmake.in.
+    set(EPBLAS_PARALLEL_REQUIRES_CXX FALSE)
+    set(EPBLAS_PARALLEL_CXX_DEPENDENCIES "")
+    if(_epblas_parallel_cxx_install_targets)
+        set(EPBLAS_PARALLEL_REQUIRES_CXX TRUE)
+        set(EPBLAS_PARALLEL_CXX_DEPENDENCIES "find_dependency(multifloats)")
+        install(TARGETS ${_epblas_parallel_cxx_install_targets}
+            EXPORT epblas-parallelCxxTargets
+            ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+            LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+            INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
+        )
+        install(EXPORT epblas-parallelCxxTargets
+            FILE epblas-parallelCxxTargets.cmake
+            NAMESPACE epblas-parallel::
+            DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/epblas-parallel
+        )
     endif()
 
     configure_package_config_file(
@@ -447,17 +487,43 @@ if(_epblas_parallel_install_targets)
     )
 endif()
 
-if(_epblas_openblas_install_targets)
-    install(TARGETS ${_epblas_openblas_install_targets}
-        EXPORT epblas-openblasTargets
-        ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
-        LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
-    )
-    install(EXPORT epblas-openblasTargets
-        FILE epblas-openblasTargets.cmake
-        NAMESPACE epblas-openblas::
-        DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/epblas-openblas
-    )
+# Same C / C++ export split as epblas-parallel above, for the same reason and
+# with the same failure if omitted: the mw reference archive references
+# multifloats::multifloats and OpenMP::OpenMP_CXX, and a Targets file with a
+# missing imported reference sets epblas-openblas_FOUND to FALSE for the whole
+# package. This one is the A/B reference, so its typical consumer is a
+# benchmark harness that wants one precision — exactly the case that must not
+# be dragged into C++.
+if(_epblas_openblas_install_targets OR _epblas_openblas_cxx_install_targets)
+    if(_epblas_openblas_install_targets)
+        install(TARGETS ${_epblas_openblas_install_targets}
+            EXPORT epblas-openblasTargets
+            ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+            LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+        )
+        install(EXPORT epblas-openblasTargets
+            FILE epblas-openblasTargets.cmake
+            NAMESPACE epblas-openblas::
+            DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/epblas-openblas
+        )
+    endif()
+
+    set(EPBLAS_OPENBLAS_REQUIRES_CXX FALSE)
+    set(EPBLAS_OPENBLAS_CXX_DEPENDENCIES "")
+    if(_epblas_openblas_cxx_install_targets)
+        set(EPBLAS_OPENBLAS_REQUIRES_CXX TRUE)
+        set(EPBLAS_OPENBLAS_CXX_DEPENDENCIES "find_dependency(multifloats)")
+        install(TARGETS ${_epblas_openblas_cxx_install_targets}
+            EXPORT epblas-openblasCxxTargets
+            ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+            LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+        )
+        install(EXPORT epblas-openblasCxxTargets
+            FILE epblas-openblasCxxTargets.cmake
+            NAMESPACE epblas-openblas::
+            DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/epblas-openblas
+        )
+    endif()
 
     configure_package_config_file(
         ${CMAKE_CURRENT_SOURCE_DIR}/cmake/epblas-openblasConfig.cmake.in

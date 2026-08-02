@@ -164,6 +164,10 @@ set_source_files_properties(mtbmv.cpp PROPERTIES COMPILE_OPTIONS "-falign-loops=
 # multifloats C library provides adddd / muldd / fmadd / cmuldd / ...
 target_link_libraries(${LIB_PREFIX}blas_parallel PUBLIC multifloats)
 
+# libm for the plain-double sqrt calls (multifloats itself supplies
+# sqrtdd/fabsdd, not the scalar fallbacks). See kind10 for why PUBLIC.
+target_link_libraries(${LIB_PREFIX}blas_parallel PUBLIC m)
+
 if(OpenMP_CXX_FOUND)
     target_link_libraries(${LIB_PREFIX}blas_parallel PUBLIC OpenMP::OpenMP_CXX)
 elseif(OpenMP_C_FOUND)

@@ -15,5 +15,61 @@
 # archives implement the gfortran BLAS ABI but contain no
 # Fortran-compiled objects, so the install is
 # consumer-compiler-independent and no tag detection is needed here.
+#
+# What the archives DO link is OpenMP and, for mw, multifloats — so the
+# dependency handling mirrors epblas-parallelConfig.cmake.in exactly; see the
+# long comment there for why the split is structured this way. Short version:
+# resolving the C++ half unconditionally breaks a C-only or Fortran-only
+# consumer, and merely skipping the find_dependency is not enough because the
+# Targets file validates its imported references — hence two export sets.
 
-include("${CMAKE_CURRENT_LIST_DIR}/epblas-openblasTargets.cmake")
+include(CMakeFindDependencyMacro)
+
+get_property(_epblas_openblas_languages GLOBAL PROPERTY ENABLED_LANGUAGES)
+
+# The exported targets name OpenMP::OpenMP_C, which FindOpenMP can only
+# produce for an enabled language. Probe with one the consumer actually has
+# and forward — the OpenMP runtime is the same library either way, and
+# FindOpenMP scopes -fopenmp by $<COMPILE_LANGUAGE:...> so nothing leaks.
+if("C" IN_LIST _epblas_openblas_languages)
+    find_dependency(OpenMP COMPONENTS C)
+elseif("Fortran" IN_LIST _epblas_openblas_languages
+        OR "CXX" IN_LIST _epblas_openblas_languages)
+    if("Fortran" IN_LIST _epblas_openblas_languages)
+        set(_epblas_openblas_omp_lang Fortran)
+    else()
+        set(_epblas_openblas_omp_lang CXX)
+    endif()
+    find_dependency(OpenMP COMPONENTS ${_epblas_openblas_omp_lang})
+    if(NOT TARGET OpenMP::OpenMP_C)
+        add_library(OpenMP::OpenMP_C INTERFACE IMPORTED)
+        set_target_properties(OpenMP::OpenMP_C PROPERTIES
+            INTERFACE_LINK_LIBRARIES OpenMP::OpenMP_${_epblas_openblas_omp_lang})
+    endif()
+    unset(_epblas_openblas_omp_lang)
+else()
+    message(WARNING
+        "epblas-openblas: none of C, Fortran, or CXX is enabled in this "
+        "project, so OpenMP cannot be probed and no epblas-openblas target "
+        "is usable. Add one to your project() LANGUAGES.")
+endif()
+
+if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/epblas-openblasTargets.cmake")
+    include("${CMAKE_CURRENT_LIST_DIR}/epblas-openblasTargets.cmake")
+endif()
+
+# The mw reference archive only.
+if(@EPBLAS_OPENBLAS_REQUIRES_CXX@)
+    if("CXX" IN_LIST _epblas_openblas_languages)
+        find_dependency(OpenMP COMPONENTS CXX)
+        @EPBLAS_OPENBLAS_CXX_DEPENDENCIES@
+        include("${CMAKE_CURRENT_LIST_DIR}/epblas-openblasCxxTargets.cmake")
+    else()
+        message(STATUS
+            "epblas-openblas: CXX is not an enabled language here — the mw "
+            "reference archive stays unavailable; the ey/qx ones are "
+            "unaffected. Add CXX to your project() LANGUAGES to use it.")
+    endif()
+endif()
+
+unset(_epblas_openblas_languages)
