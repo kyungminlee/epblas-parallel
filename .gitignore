@@ -3,8 +3,7 @@
 
 # Build artifacts (build trees at the repo root; anchored so the pattern
 # can't swallow e.g. .github/actions/build-docs/)
-/build/
-/build-*/
+/build*/
 .cache/
 compile_commands.json
 
