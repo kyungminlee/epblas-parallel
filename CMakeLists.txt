@@ -518,8 +518,26 @@ if(_epblas_parallel_install_targets OR _epblas_parallel_cxx_install_targets)
         ${CMAKE_CURRENT_BINARY_DIR}/epblas-parallelConfig.cmake
         INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/epblas-parallel
     )
+
+    # Without this file the package has no version as far as CMake is
+    # concerned — only as a C macro in the generated version.h — and
+    # `find_package(epblas-parallel 0.16)` is rejected against a perfectly good
+    # install tree ("version: unknown"), for *any* version argument. Only the
+    # bare version-less form works.
+    #
+    # SameMinorVersion, not the more common SameMajorVersion, because this
+    # project is on 0.x and doc/dev/release.md defines minor as the
+    # feature/breaking axis there. SameMajorVersion would call every 0.y
+    # interchangeable, which is exactly what that policy says they are not.
+    # Revisit at 1.0.0.
+    write_basic_package_version_file(
+        ${CMAKE_CURRENT_BINARY_DIR}/epblas-parallelConfigVersion.cmake
+        VERSION ${PROJECT_VERSION}
+        COMPATIBILITY SameMinorVersion
+    )
     install(FILES
         ${CMAKE_CURRENT_BINARY_DIR}/epblas-parallelConfig.cmake
+        ${CMAKE_CURRENT_BINARY_DIR}/epblas-parallelConfigVersion.cmake
         DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/epblas-parallel
     )
 endif()
@@ -569,8 +587,18 @@ if(_epblas_openblas_install_targets OR _epblas_openblas_cxx_install_targets)
         ${CMAKE_CURRENT_BINARY_DIR}/epblas-openblasConfig.cmake
         INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/epblas-openblas
     )
+
+    # Same version file for the same reason as epblas-parallel above. Both
+    # packages come out of this one configure and share PROJECT_VERSION, so
+    # they version together.
+    write_basic_package_version_file(
+        ${CMAKE_CURRENT_BINARY_DIR}/epblas-openblasConfigVersion.cmake
+        VERSION ${PROJECT_VERSION}
+        COMPATIBILITY SameMinorVersion
+    )
     install(FILES
         ${CMAKE_CURRENT_BINARY_DIR}/epblas-openblasConfig.cmake
+        ${CMAKE_CURRENT_BINARY_DIR}/epblas-openblasConfigVersion.cmake
         DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/epblas-openblas
     )
 endif()

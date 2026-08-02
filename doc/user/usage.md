@@ -15,6 +15,13 @@ lands in your binary. The overlay covers the full eplinalg baseline surface
 `find_package(epblas-parallel)` does not chase any eplinalg package; production
 consumers do not need eplinalg installed.
 
+A version request works as usual — `find_package(epblas-parallel 0.16 REQUIRED)`
+— and is honoured with `SameMinorVersion` compatibility: an install accepts a
+request with the same `MAJOR.MINOR` and a `PATCH` no newer than its own. On
+`0.x` a minor bump can carry a feature or a break (see
+[../dev/release.md](../dev/release.md)), so `0.16` and `0.17` are deliberately
+not interchangeable.
+
 Pick the target for your precision — see [api/](api/index.md) for the naming:
 
 | Target | Precision | Type |

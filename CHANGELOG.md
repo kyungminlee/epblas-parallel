@@ -7,6 +7,22 @@ semantics (minor = feature, patch = fix).
 
 ## [Unreleased]
 
+### Fixed
+- Both installed packages now ship a `ConfigVersion.cmake`, so
+  `find_package(epblas-parallel 0.16 REQUIRED)` works. Previously neither
+  package carried a version that CMake could see — the version reached the
+  generated `epblas-parallel/version.h` but stopped there, `install(FILES)`
+  shipped only the Config file, and `write_basic_package_version_file` was
+  never called despite `CMakePackageConfigHelpers` being included. CMake found
+  the config, read `version: unknown`, and rejected it. That applied to *any*
+  version argument, not just a too-new one, so the only form that worked was
+  the bare version-less `find_package(epblas-parallel)` — which is what the
+  shipped examples happen to use, and why in-tree CI never saw it. Compatibility
+  is `SameMinorVersion` rather than the more usual `SameMajorVersion`: this
+  project is on `0.x`, where `doc/dev/release.md` makes minor the
+  feature-and-breakage axis, so treating every `0.y` as interchangeable would
+  contradict its own release policy.
+
 ## [0.16.0] - 2026-08-02
 
 ### Fixed
