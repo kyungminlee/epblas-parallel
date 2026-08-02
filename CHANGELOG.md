@@ -7,6 +7,8 @@ semantics (minor = feature, patch = fix).
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-08-02
+
 ### Fixed
 - The installed `epblas-parallel` package is now actually consumable. Building
   the shipped `example/` against an install tree failed at all three stages,
