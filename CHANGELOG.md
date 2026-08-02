@@ -7,6 +7,8 @@ semantics (minor = feature, patch = fix).
 
 ## [Unreleased]
 
+## [0.16.1] - 2026-08-02
+
 ### Fixed
 - Both installed packages now ship a `ConfigVersion.cmake`, so
   `find_package(epblas-parallel 0.16 REQUIRED)` works. Previously neither
