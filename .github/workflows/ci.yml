@@ -106,24 +106,38 @@ jobs:
         # this job builds in-tree, which hides install/export defects: in-tree
         # tests include from the build tree and link through the gfortran
         # driver (so a missing INCLUDES DESTINATION or a missing libm is
-        # invisible). All three examples must configure, compile, link, and run
+        # invisible). All four examples must configure, compile, link, and run
         # against nothing but the install tree, and their project() language
         # sets are the whole point: example/ is `LANGUAGES C`,
         # example/fortran/ is `LANGUAGES Fortran`, example/cxx/ is
         # `LANGUAGES C CXX`. Each shape broke on a different exported-target
         # dependency, so testing one does not cover the others.
         #
-        # All three link ::mwblas, which is what holds the mw overlay to the
+        # They all link ::mwblas, which is what holds the mw overlay to the
         # same contract as ey and qx: C++ inside, but usable from a consumer
         # that enables no CXX. The C and Fortran rows are the ones that check
         # it — they reach epblas-parallelCxxTargets.cmake through the Config's
         # OpenMP forwarding and the archive's self-declared C++ runtime, where
         # the cxx row gets both natively and so cannot fail on either.
+        #
+        # example/openblas/ (C) covers the second package this repo installs.
+        # epblas-openblas has its own Config, its own two export sets and its
+        # own ConfigVersion, all near-copies of epblas-parallel's — which is
+        # precisely why they need a consumer of their own: a fix that lands in
+        # one copy and not the other is invisible to every example above.
+        #
+        # Both C examples request a version, taken from the VERSION file rather
+        # than written as a literal (the version files use SameMinorVersion, so
+        # a literal would expire at the next minor bump). Without a version
+        # request find_package() never opens <pkg>ConfigVersion.cmake at all,
+        # so the file could stop being installed with nothing here noticing.
         timeout-minutes: 10
         run: |
           cmake --install build --prefix "$PWD/_install"
+          EPBLAS_VERSION=$(cat VERSION)
           cmake -S example -B build-example \
             -DCMAKE_C_COMPILER=${{ matrix.compiler.cc }} \
+            -DEPBLAS_PARALLEL_REQUIRED_VERSION="$EPBLAS_VERSION" \
             -DCMAKE_PREFIX_PATH="$PWD/_install"
           cmake --build build-example -j$(nproc)
           ./build-example/scale
@@ -138,6 +152,12 @@ jobs:
             -DCMAKE_PREFIX_PATH="$PWD/_install"
           cmake --build build-example-cxx -j$(nproc)
           ./build-example-cxx/mwscale
+          cmake -S example/openblas -B build-example-openblas \
+            -DCMAKE_C_COMPILER=${{ matrix.compiler.cc }} \
+            -DEPBLAS_OPENBLAS_REQUIRED_VERSION="$EPBLAS_VERSION" \
+            -DCMAKE_PREFIX_PATH="$PWD/_install"
+          cmake --build build-example-openblas -j$(nproc)
+          ./build-example-openblas/refscale
 
       - name: Run ctest (lint)
         # Static-source guards (label "lint"): the int-is-boundary-only rule

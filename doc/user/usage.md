@@ -54,10 +54,24 @@ mismatched compiler, or a multifloats older than v0.11.1 consumed without
 `CXX`, lands here. Installing multifloats with `-DMULTIFLOATS_USE_LTO=OFF`
 resolves both.
 
-Three complete, buildable consumers ship in the repo — `example/` (C),
-`example/fortran/` (Fortran), and `example/cxx/` (C + CXX) — and all three link
-`::mwblas` alongside `::eyblas`. `epblas-openblas` below follows the same
-rules.
+Four complete, buildable consumers ship in the repo — `example/` (C),
+`example/fortran/` (Fortran), `example/cxx/` (C + CXX), and
+`example/openblas/` (C, consuming the reference package below) — and all four
+link `::mwblas` alongside `::eyblas`. `epblas-openblas` follows the same rules.
+
+## Requesting a version
+
+Both packages install a `ConfigVersion.cmake`, so a version request works:
+
+```cmake
+find_package(epblas-parallel 0.16 REQUIRED)
+```
+
+Compatibility is `SameMinorVersion` — a request is satisfied by any patch
+release of the same minor, and `0.17` will not satisfy a request for `0.16`.
+On `0.x` the minor is this project's feature-and-breakage axis (see
+`doc/dev/release.md`), so requesting the minor you developed against is the
+useful form.
 
 ## Falling back to the serial baseline
 
@@ -77,3 +91,13 @@ production dependency:
 find_package(epblas-openblas REQUIRED)
 target_link_libraries(bench PRIVATE epblas-openblas::eyblas)  # or ::qxblas / ::mwblas
 ```
+
+It is versioned and installed out of the same configure as `epblas-parallel`,
+so the two always carry the same version, and everything above about enabled
+languages, `::mwblas`, and version requests applies unchanged.
+`example/openblas/` is a complete consumer of it.
+
+The reference archives export the same Fortran-ABI symbols as the overlays —
+that is what makes them swappable in an A/B benchmark, and it also means the
+two packages cannot share a link line. Link one or the other; to compare both
+in one process, see `benchmark/dual/`.

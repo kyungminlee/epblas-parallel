@@ -19,7 +19,22 @@
 cmake_minimum_required(VERSION 3.25)
 project(epblas-parallel-example LANGUAGES C)
 
-find_package(epblas-parallel REQUIRED)
+# Passed through to find_package() below. Empty by default so the example
+# stays buildable against any install; CI fills it from the repo's VERSION
+# file, and that is what exercises epblas-parallelConfigVersion.cmake — with
+# no version requested, find_package() never opens that file, so it could stop
+# being installed and every example here would still pass. This is the one
+# example that requests a version; ../fortran/ and ../cxx/ do not, because
+# what they are for is their language set and a version request is orthogonal
+# to it.
+#
+# A variable rather than a literal: the file is written with COMPATIBILITY
+# SameMinorVersion, so any version hardcoded here stops matching at the next
+# minor bump.
+set(EPBLAS_PARALLEL_REQUIRED_VERSION "" CACHE STRING
+    "Version to request from find_package(epblas-parallel); empty = no request")
+
+find_package(epblas-parallel ${EPBLAS_PARALLEL_REQUIRED_VERSION} REQUIRED)
 
 add_executable(scale scale.c)
 target_link_libraries(scale PRIVATE

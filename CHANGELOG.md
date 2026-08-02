@@ -7,6 +7,28 @@ semantics (minor = feature, patch = fix).
 
 ## [Unreleased]
 
+### Added
+- `example/openblas/`, a standalone `LANGUAGES C` consumer of
+  `epblas-openblas`, wired into the CI install-and-consume step beside the
+  other three. Until now every shipped consumer used `epblas-parallel`, while
+  `epblas-openblas` ships its own Config, its own two export sets and its own
+  ConfigVersion file — near-copies of the epblas-parallel ones, which is
+  exactly the shape where a fix lands in one copy and not the other with
+  nothing to notice. It links `::mwblas` alongside `::eyblas` from a project
+  with no `CXX`, so it covers the reference package's C++ half — multifloats,
+  the self-named C++ runtime, libm, and the Config's OpenMP forwarding — on
+  the same terms the C overlay example covers the production one.
+- A version request in the two C examples, from a cache variable that CI fills
+  with the contents of the `VERSION` file. Shipping `ConfigVersion.cmake` in
+  0.16.1 fixed the defect but left it untested: no example passed a version,
+  and `find_package()` never opens the version file unless one is requested —
+  so the file could stop being installed and every example would still pass.
+  The version is injected rather than written into the examples because
+  compatibility is `SameMinorVersion`: a literal would expire at the next minor
+  bump. `example/fortran/` and `example/cxx/` keep their bare
+  `find_package()`; what those two exist to pin is their `project()` language
+  set, and this way both forms of the call stay covered.
+
 ## [0.16.1] - 2026-08-02
 
 ### Fixed

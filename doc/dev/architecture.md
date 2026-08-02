@@ -83,6 +83,7 @@ doc/dev/benchmark/results.md         committed perf scoreboard
 example/                         minimal downstream consumer (C)
 example/fortran/                 the same, from a Fortran-only project
 example/cxx/                     the same, from a C+CXX project
-                                 (all three link ey + mw)
+example/openblas/                the same for epblas-openblas (C)
+                                 (all four link ey + mw)
 cmake/                           Config.cmake.in templates + Fortran/baseline helpers
 ```
