@@ -114,7 +114,8 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
 
 The multifloats target's kernels call the multifloats C API, which is likewise
 fetched rather than vendored: `FetchContent` pulls
-`MULTIFLOATS_GIT_TAG` (currently `v0.11.0`) from
+`MULTIFLOATS_GIT_TAG` (currently `v0.11.1`, the floor for serving `::mwblas`
+to a consumer with no `CXX` enabled) from
 `MULTIFLOATS_GIT_REPO`. Point `-DMULTIFLOATS_DIR=<path>` at a local checkout to
 build against working changes, or set
 `-DEPBLAS_PARALLEL_USE_SYSTEM_MULTIFLOATS=ON` to consume an installed copy via

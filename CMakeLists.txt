@@ -193,8 +193,15 @@ function(_epblas_add_multifloats_subdir)
         include(FetchContent)
         set(MULTIFLOATS_GIT_REPO "https://github.com/kyungminlee/multifloats.git"
             CACHE STRING "Git URL for the multifloats library")
-        set(MULTIFLOATS_GIT_TAG "v0.11.0"
-            CACHE STRING "Git tag/branch/commit for multifloats (>= v0.8.1)")
+        # >= v0.11.1 is what lets ::mwblas serve a consumer with no CXX
+        # enabled: earlier multifloats derives its LTO archive tag from
+        # CMAKE_CXX_COMPILER_ID alone, so a LANGUAGES C or LANGUAGES Fortran
+        # consumer computes an empty tag and its Config reports no matching
+        # build. The package degrades correctly in that case (a STATUS line and
+        # no mw), but the target is simply absent. v0.11.1 falls back
+        # CXX -> C -> Fortran and exports its own C++ runtime.
+        set(MULTIFLOATS_GIT_TAG "v0.11.1"
+            CACHE STRING "Git tag/branch/commit for multifloats (>= v0.11.1 for mw without CXX; >= v0.8.1 otherwise)")
         message(STATUS "epblas-parallel: fetching multifloats from ${MULTIFLOATS_GIT_REPO} (${MULTIFLOATS_GIT_TAG})")
         # Both branches must end with multifloats added at
         # ${CMAKE_CURRENT_BINARY_DIR}/_mf and EXCLUDE_FROM_ALL — the

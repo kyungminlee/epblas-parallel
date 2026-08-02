@@ -70,5 +70,6 @@ benchmark/
 └── _perf_harness/  ← perf harness Python package
 example/            ← minimal downstream consumer (C)
 ├── fortran/        ← the same, from a Fortran-only project
-└── cxx/            ← the same, from a C+CXX project linking the mw overlay
+└── cxx/            ← the same, from a C+CXX project
+                      (all three link ey + mw)
 ```

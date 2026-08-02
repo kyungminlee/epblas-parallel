@@ -73,25 +73,32 @@ semantics (minor = feature, patch = fix).
 
   What remains is a capability check rather than a language check: the Config
   asks only whether multifloats and OpenMP resolve, and degrades to the STATUS
-  line above when they do not — which is what a consumer on a multifloats old
-  enough to derive its LTO archive tag from `CXX` alone still gets.
+  line above when they do not. The remaining way to land there is a multifloats
+  older than v0.11.1, which derives its LTO archive tag from `CXX` alone and so
+  reports no matching build to a consumer that enabled none — hence the pin
+  bump below.
 
 ### Added
 - `example/fortran/`, a Fortran-only standalone consumer beside the existing
-  C one, and `example/cxx/`, a `LANGUAGES C CXX` one linking `::mwblas`
-  alongside `::eyblas`. CI now installs the build and drives all three examples
-  against the install tree, so the consumer path that all of the above broke on
-  is guarded for each language shape. The C++ one is the only consumer that
-  reaches the second export set (`epblas-parallelCxxTargets.cmake`) at all, and
-  linking both targets is what makes a regression to package-wide failure
-  visible.
+  C one, and `example/cxx/`, a `LANGUAGES C CXX` one. CI now installs the build
+  and drives all three examples against the install tree, so the consumer path
+  that all of the above broke on is guarded for each language shape.
+- All three examples link `::mwblas` alongside `::eyblas`. Both halves of that
+  matter: reaching the second export set at all is what catches a broken or
+  missing `epblas-parallelCxxTargets.cmake`, and keeping `::eyblas` on the same
+  link line is what makes a regression back to package-wide failure visible
+  rather than silent. The C and Fortran rows additionally hold the mw overlay
+  to the same contract as ey and qx — C++ inside, usable with no `CXX` enabled.
 
 ### Changed
 - Dependency pins moved to current releases: the eplinalg baseline
   (`EPLINALG_BASELINE_VERSION`) v0.8.0 → v0.19.0 and `MULTIFLOATS_GIT_TAG`
-  v0.8.1 → v0.11.0. Both are drop-in: the baseline exports the same package
+  v0.8.1 → v0.11.1. Both are drop-in: the baseline exports the same package
   names, imported targets, and symbol sets, and the multifloats C API is
-  unchanged.
+  unchanged. v0.11.1 is now a floor rather than a preference — it is the
+  release whose Config falls back CXX → C → Fortran when selecting its LTO
+  archive, without which `::mwblas` cannot be served to a consumer that enables
+  no `CXX`.
 - Developer documentation now describes the baseline as fetched automatically
   at configure time rather than staged and installed by hand. The old
   `migrator stage` + `CMAKE_PREFIX_PATH=/opt/eplinalg-*` recipe survives only

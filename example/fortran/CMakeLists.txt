@@ -14,10 +14,18 @@
 # which the exported targets' OpenMP::OpenMP_C reference silently broke until
 # the Config learned to satisfy it from whatever language the consumer does
 # have. Enabling both languages here would test neither.
+#
+# ::mwblas is on the link line for the same kind of reason: it is C++ inside,
+# and the gfortran driver supplies no C++ runtime, so this is what checks that
+# the package names its own. Needs multifloats >= v0.11.1 (see
+# MULTIFLOATS_GIT_TAG in the top-level CMakeLists.txt).
 cmake_minimum_required(VERSION 3.25)
 project(epblas-parallel-example-fortran LANGUAGES Fortran)
 
 find_package(epblas-parallel REQUIRED)
 
 add_executable(fscale scale.f90)
-target_link_libraries(fscale PRIVATE epblas-parallel::eyblas)
+target_link_libraries(fscale PRIVATE
+    epblas-parallel::eyblas
+    epblas-parallel::mwblas
+)
