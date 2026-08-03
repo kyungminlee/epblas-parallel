@@ -13,8 +13,10 @@
  *
  *   wgemm_parallel.cpp  The public Fortran entry `wgemm_` — threading
  *                       orchestration only. Delegates to wgemm_serial when
- *                       called from inside a parallel region; otherwise fans
- *                       the jc loop across a team.
+ *                       called from inside a parallel region or on a
+ *                       single-thread runtime; otherwise fans the ic loop
+ *                       (M axis) across a team, MC capped to the team size,
+ *                       with the shared SoA Bp packed cooperatively.
  *
  * Leaf names are wgemm_-prefixed so they keep external linkage without
  * colliding with the other routines' packers/kernels in the same archive.

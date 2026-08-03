@@ -7,8 +7,10 @@
  * call path — safe to invoke from inside another routine's parallel region.
  *
  * The math is bitwise-identical to the previous single mgemm.cpp: the
- * parallel entry (mgemm_parallel.cpp) drives these exact leaves over a
- * jc-partitioned team, so the two paths agree to the last bit.
+ * parallel entry (mgemm_parallel.cpp) drives these exact leaves over an
+ * ic-partitioned team (M axis, with a team-balanced MC cap), so the two
+ * paths agree to the last bit — the partition changes which rows land in
+ * which kernel tile, never the per-element accumulation order over p.
  *
  * Per-element cost: ~8 fp ops for an add, ~12 for a mul (Dekker / Knuth
  * EFTs). Arithmetic-bound; OMP scales near-linearly.

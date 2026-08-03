@@ -19,7 +19,9 @@
  *                       default-off nested parallelism collapsing the inner
  *                       team to one thread; now an explicit serial call,
  *                       matching kind10/kind16 and avoiding team-of-1
- *                       churn); otherwise fans the jc loop across a team.
+ *                       churn); otherwise fans the ic loop (M axis) across
+ *                       a team, MC capped to the team size, with the shared
+ *                       Bp packed cooperatively.
  *
  * Everything here is internal to the overlay. `mgemm_serial` keeps the exact
  * Fortran-ABI signature of mgemm_ so callers already inside a parallel region

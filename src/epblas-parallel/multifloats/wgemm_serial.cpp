@@ -8,8 +8,10 @@
  * parallel region.
  *
  * Math is bitwise-identical to the previous single wgemm.cpp: the parallel
- * entry (wgemm_parallel.cpp) drives these exact leaves over a jc-partitioned
- * team, so the two paths agree to the last bit.
+ * entry (wgemm_parallel.cpp) drives these exact leaves over an
+ * ic-partitioned team (M axis, with a team-balanced MC cap), so the two
+ * paths agree to the last bit — the partition changes which rows land in
+ * which kernel tile, never the per-element accumulation order over p.
  */
 
 #include "wgemm_kernel.h"
