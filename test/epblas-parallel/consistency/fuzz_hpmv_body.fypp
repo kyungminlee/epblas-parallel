@@ -38,7 +38,7 @@ program fuzz_${routine}$
     do ic = 1, ncases
         ! Salt (audit F1): XHPMV threads when n*n > 16384, i.e. n >= 129
         ! — above the 128 cap (YHPMV's n >= 24 gate sits inside it).
-        n = rand_size_salted(ic, 1, 128, 129, 192)
+        n = rand_size_salted_degen(ic, 2, 1, 128, 129, 192)
         tol = max(10.0_rk, 4.0_rk * real(n, rk)) * eps
         call random_number(u); if (u < 0.5_8) then; uplo = 'L'; else; uplo = 'U'; end if
         call rand_alpha_beta_complex(alpha, beta)
@@ -46,8 +46,8 @@ program fuzz_${routine}$
         incx = rand_incx(); incy = rand_incx()
         ! The threaded path runs only on unit strides.
         if (salted_case(ic)) then; incx = 1; incy = 1; end if
-        lenx = 1 + (n - 1) * abs(incx)
-        leny = 1 + (n - 1) * abs(incy)
+        lenx = vec_len(n, incx)
+        leny = vec_len(n, incy)
         allocate(AP(np), X(lenx), Y0(leny), Y_ov(leny), Y_mig(leny))
         call fill_matrix_complex(AP, np, 1, np)
         call fill_matrix_complex(X, lenx, 1, lenx)

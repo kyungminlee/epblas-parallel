@@ -27,10 +27,10 @@ program fuzz_${routine}$
         ! Salt (audit F1): ESCAL_OMP_MIN = 6144 (serial when n <= gate)
         ! sits above the 4096 cap — QSCAL gates at 128, inside it. Every
         ! 8th case draws from the threaded regime.
-        n = rand_size_salted(ic, 1, 4096, 6145, 12288); incx = rand_incx_pos()
+        n = rand_size_salted_degen(ic, 2, 1, 4096, 6145, 12288); incx = rand_incx_pos()
         call rand_alpha_beta(alpha, beta_unused)
         tol = max(10.0_rk, 4.0_rk * real(n, rk)) * eps
-        lenx = 1 + (n - 1) * abs(incx)
+        lenx = vec_len(n, incx)
         allocate(X0(lenx), X_ov(lenx), X_mig(lenx))
         call fill_matrix_real(X0, lenx, 1, lenx)
         X_ov = X0; X_mig = X0

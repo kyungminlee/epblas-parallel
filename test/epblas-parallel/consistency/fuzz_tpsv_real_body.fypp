@@ -36,7 +36,7 @@ program fuzz_${routine}$
         ! Salt (audit F1): ETPSV/QTPSV_OMP_MIN = 256 — the threaded
         ! blocked solve sits above the 128 cap. Every 8th case draws
         ! from the threaded regime.
-        n = rand_size_salted(ic, 1, 128, 256, 384)
+        n = rand_size_salted_degen(ic, 2, 1, 128, 256, 384)
         tol = max(10.0_rk, 100.0_rk * real(n, rk)) * eps
         call random_number(u); if (u < 0.5_8) then; uplo = 'L'; else; uplo = 'U'; end if
         trans = rand_trans()
@@ -45,7 +45,7 @@ program fuzz_${routine}$
         incx = rand_incx()
         ! The threaded blocked solve dispatches only for incx == 1.
         if (salted_case(ic)) incx = 1
-        lenx = 1 + (n - 1) * abs(incx)
+        lenx = vec_len(n, incx)
         allocate(AP(np), X0(lenx), X_ov(lenx), X_mig(lenx))
         call fill_matrix_real(AP, np, 1, np)
         ! Diagonal shift. 1-based indexing of AP.

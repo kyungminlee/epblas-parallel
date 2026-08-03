@@ -27,8 +27,8 @@ program fuzz_${routine}$
         ! sits above the 4096 cap — IQAMAX gates at 128, inside it. Every
         ! 8th case reaches the threaded partial[]-reduce argmax (and its
         ! lowest-index tie-break).
-        n = rand_size_salted(ic, 1, 4096, 10001, 20000); incx = rand_incx_pos()
-        lenx = 1 + (n - 1) * abs(incx)
+        n = rand_size_salted_degen(ic, 2, 1, 4096, 10001, 20000); incx = rand_incx_pos()
+        lenx = vec_len(n, incx)
         allocate(X(lenx))
         call fill_matrix_real(X, lenx, 1, lenx)
         k_ov  = ${routine}$(n, X, incx)

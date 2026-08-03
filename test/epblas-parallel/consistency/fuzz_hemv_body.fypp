@@ -43,7 +43,7 @@ program fuzz_${routine}$
         ! Salt (audit F1/F2): XHEMV_OMP_MIN = 128 equals the cap (YHEMV
         ! gates at 32), so the plain draw reaches the threaded regime
         ! only at exactly n = 128 — salt every 8th case past it.
-        n = rand_size_salted(ic, 1, 128, 128, 192)
+        n = rand_size_salted_degen(ic, 2, 1, 128, 128, 192)
         tol = max(10.0_rk, 4.0_rk * real(n, rk)) * eps
         call random_number(u)
         if (u < 0.5_8) then; uplo = 'L'; else; uplo = 'U'; end if
@@ -51,8 +51,8 @@ program fuzz_${routine}$
         lda = n + rand_pad()
         if (lda < 1) lda = 1
         incx = rand_incx(); incy = rand_incx()
-        lenx = 1 + (n - 1) * abs(incx)
-        leny = 1 + (n - 1) * abs(incy)
+        lenx = vec_len(n, incx)
+        leny = vec_len(n, incy)
 
         allocate(A(lda * n), X(lenx), Y0(leny), Y_ov(leny), Y_mig(leny))
 

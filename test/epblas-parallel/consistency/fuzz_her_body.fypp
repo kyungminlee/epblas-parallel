@@ -35,13 +35,13 @@ program fuzz_${routine}$
     print '(a,i0,a,i0)', 'fuzz_${routine}$: seed=', seed, '  cases=', ncases
     call seed_rng(seed); fails = 0
     do ic = 1, ncases
-        n = rand_int_log(1, 96)
+        n = rand_size_degen(ic, 2, 1, 96)
         tol = max(10.0_rk, 4.0_rk * real(n, rk)) * eps
         call random_number(u); if (u < 0.5_8) then; uplo = 'L'; else; uplo = 'U'; end if
         call random_number(u); alpha = real(2.0_8 * u - 1.0_8, rk)
         lda = n + rand_pad(); if (lda < 1) lda = 1
         incx = rand_incx()
-        lenx = 1 + (n - 1) * abs(incx)
+        lenx = vec_len(n, incx)
         allocate(A0(lda * n), A_ov(lda * n), A_mig(lda * n), X(lenx))
         call fill_matrix_complex(A0, n, n, lda)
         call fill_matrix_complex(X, lenx, 1, lenx)

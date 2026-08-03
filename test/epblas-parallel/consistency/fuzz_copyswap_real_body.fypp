@@ -30,14 +30,14 @@ program fuzz_${routine}$
         ! n <= gate) sit above the 4096 cap — ECOPY/ESWAP gate at
         ! 2048/3072, inside it. Every 8th case draws from the threaded
         ! regime.
-        n = rand_size_salted(ic, 1, 4096, 8193, 16384); incx = rand_incx(); incy = rand_incx()
+        n = rand_size_salted_degen(ic, 2, 1, 4096, 8193, 16384); incx = rand_incx(); incy = rand_incx()
         ! Pure data movement — overlay and migrated must agree exactly
         ! (no arithmetic anywhere); any nonzero deviation is a real bug.
         ! (Audit F5: the old max(10,4n)*eps bound was copy-pasted from
         ! axpy and let genuine copy corruption pass.)
         tol = 0.0_rk
-        lenx = 1 + (n - 1) * abs(incx)
-        leny = 1 + (n - 1) * abs(incy)
+        lenx = vec_len(n, incx)
+        leny = vec_len(n, incy)
         allocate(X0(lenx), Y0(leny), X_ov(lenx), Y_ov(leny), X_mig(lenx), Y_mig(leny))
         call fill_matrix_real(X0, lenx, 1, lenx)
         call fill_matrix_real(Y0, leny, 1, leny)

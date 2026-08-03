@@ -39,8 +39,8 @@ program fuzz_${routine}$
 
     fails = 0
     do ic = 1, ncases
-        m = rand_int_log(1, 256)
-        n = rand_int_log(1, 256)
+        m = rand_size_degen(ic, 1, 1, 256)
+        n = rand_size_degen(ic, 2, 1, 256)
         tol = max(10.0_rk, 4.0_rk * real(max(m, n), rk)) * eps
         ! Audit F8: use rand_trans() so 'C' (legal for real BLAS,
         ! distinct lsame branch) is drawn too.
@@ -53,8 +53,8 @@ program fuzz_${routine}$
         lda = m + rand_pad()
         if (lda < 1) lda = 1
         incx = rand_incx(); incy = rand_incx()
-        lenx_alloc = 1 + (lenx - 1) * abs(incx)
-        leny_alloc = 1 + (leny - 1) * abs(incy)
+        lenx_alloc = vec_len(lenx, incx)
+        leny_alloc = vec_len(leny, incy)
 
         allocate(A(lda * n))
         allocate(X(lenx_alloc))

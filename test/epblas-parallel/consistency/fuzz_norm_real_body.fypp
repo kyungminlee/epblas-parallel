@@ -26,9 +26,9 @@ program fuzz_${routine}$
         ! Salt (audit F1): EASUM/ENRM2_OMP_MIN = 10000 (serial when
         ! n <= gate) sit above the 4096 cap — QASUM/QNRM2 gate at 128,
         ! inside it. Every 8th case draws from the threaded regime.
-        n = rand_size_salted(ic, 1, 4096, 10001, 20000); incx = rand_incx_pos()
+        n = rand_size_salted_degen(ic, 2, 1, 4096, 10001, 20000); incx = rand_incx_pos()
         tol = max(20.0_rk, 8.0_rk * real(n, rk)) * eps
-        lenx = 1 + (n - 1) * abs(incx)
+        lenx = vec_len(n, incx)
         allocate(X(lenx))
         call fill_matrix_real(X, lenx, 1, lenx)
         r_ov  = ${routine}$(n, X, incx)

@@ -33,13 +33,13 @@ program fuzz_${routine}$
     call seed_rng(seed); fails = 0
 
     do ic = 1, ncases
-        n = rand_int_log(1, 4096)
+        n = rand_size_degen(ic, 2, 1, 4096)
         incx = rand_incx(); incy = rand_incx()
         call rand_alpha_beta_complex(alpha, beta_unused)
         tol = max(10.0_rk, 4.0_rk * real(n, rk)) * eps
 
-        lenx = 1 + (n - 1) * abs(incx)
-        leny = 1 + (n - 1) * abs(incy)
+        lenx = vec_len(n, incx)
+        leny = vec_len(n, incy)
         allocate(X(lenx), Y0(leny), Y_ov(leny), Y_mig(leny))
         call fill_matrix_complex(X, lenx, 1, lenx)
         call fill_matrix_complex(Y0, leny, 1, leny)

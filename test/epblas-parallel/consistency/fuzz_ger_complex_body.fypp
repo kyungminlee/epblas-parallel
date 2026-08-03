@@ -37,15 +37,15 @@ program fuzz_${routine}$
 
     fails = 0
     do ic = 1, ncases
-        m = rand_int_log(1, 128)
-        n = rand_int_log(1, 128)
+        m = rand_size_degen(ic, 1, 1, 128)
+        n = rand_size_degen(ic, 2, 1, 128)
         tol = max(10.0_rk, 4.0_rk * real(max(m, n), rk)) * eps
         call rand_alpha_beta_complex(alpha, dummy_beta)
         lda = m + rand_pad()
         if (lda < 1) lda = 1
         incx = rand_incx(); incy = rand_incx()
-        lenx = 1 + (m - 1) * abs(incx)
-        leny = 1 + (n - 1) * abs(incy)
+        lenx = vec_len(m, incx)
+        leny = vec_len(n, incy)
 
         allocate(A0(lda * n), A_ov(lda * n), A_mig(lda * n))
         allocate(X(lenx), Y(leny))

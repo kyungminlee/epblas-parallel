@@ -11,7 +11,8 @@ module fuzz_util
     private
     public :: read_seed, read_cases, seed_rng
     public :: rand_int_log, rand_size_salted, salted_case
-    public :: rand_size_degen, degen_case
+    public :: rand_size_degen, rand_size_salted_degen, degen_case
+    public :: vec_len
     public :: rand_trans, rand_trans_complex
     public :: rand_alpha_beta, rand_alpha_beta_complex
     public :: fill_matrix_real, max_rel_err_real, check_sentinels_real
@@ -166,6 +167,46 @@ contains
         k = rand_int_log(lo, cap)
         if (degen_case(ic, which)) k = 0
     end function rand_size_degen
+
+    ! Salted AND degenerate. The residue sets are disjoint by construction —
+    ! salted_case claims mod(ic, 16) in {0, 8}, degen_case claims {1, 2, 3} —
+    ! precisely so one size can be gate-pinned on some cases and zero on
+    ! others. A body whose ONLY extent also carries a dispatch gate had to
+    ! choose between the two before this existed, and every such body chose
+    ! the gate, which is why the level-1 and level-2 quick returns stayed
+    ! unfuzzed longest.
+    function rand_size_salted_degen(ic, which, lo, cap, gate_lo, gate_hi) result(k)
+        integer, intent(in) :: ic, which, lo, cap, gate_lo, gate_hi
+        integer :: k
+        k = rand_size_salted(ic, lo, cap, gate_lo, gate_hi)
+        if (degen_case(ic, which)) k = 0
+    end function rand_size_salted_degen
+
+    ! Allocation length of a BLAS vector with logical length n and stride inc.
+    !
+    ! The BLAS formula is 1 + (n-1)*|inc|, which is what all 73 allocation
+    ! sites spelled out inline. It goes NEGATIVE at n == 0 with |inc| > 1 —
+    ! n == 0 is a legal quick return, not an XERBLA error — so the moment the
+    ! size draws started producing zeros, those sites would have handed a
+    ! negative extent to fill_matrix_* and max_rel_err_*.
+    !
+    ! Not every occurrence of the formula is a length: the dot bodies use it
+    ! to compute the START INDEX of a negative-stride walk. Those stay inline,
+    ! because flooring a start index to 1 would be wrong — and they are safe
+    ! at n == 0 for a different reason (the `do k = 1, n` that consumes them
+    ! never runs).
+    !
+    ! The floor is not just damage control. Allocating one element at n == 0
+    ! gives the case something to CHECK: a correct routine must leave the
+    ! buffer untouched, and the usual err comparison then covers the quick
+    ! return. Flooring to 0 instead would compare an empty slice and pass
+    ! vacuously, which is how a quick-return bug hides.
+    function vec_len(n, inc) result(l)
+        integer, intent(in) :: n, inc
+        integer :: l
+        l = 1 + (n - 1) * abs(inc)
+        if (l < 1) l = 1
+    end function vec_len
 
     function rand_trans() result(c)
         character :: c
