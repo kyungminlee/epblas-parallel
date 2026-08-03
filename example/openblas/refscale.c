@@ -11,12 +11,17 @@
  * mscal_ is the mw (double-double) one, so a buffer of N elements is 2*N
  * doubles (hi, lo) and alpha is itself a pair. Only the high parts are printed.
  *
- * epblas-openblas installs no version header — unlike epblas-parallel it is a
- * bare set of archives — so the version this was built against is checked at
- * configure time by the find_package() version request in the CMakeLists.txt
- * beside this file, not at runtime here.
+ * Both packages come out of one project and one VERSION file, so there is one
+ * public header, <epblas-parallel/version.h>, and it is installed
+ * unconditionally. Including it here is not a link dependency on
+ * epblas-parallel (see above — that would not link); it is the check that the
+ * epblas-openblas targets carry INCLUDES DESTINATION, which they did not until
+ * this example started including it. The configure-time half of the check
+ * still lives in the find_package() version request in the CMakeLists.txt
+ * beside this file; this is the compile-time half.
  */
 #include <stdio.h>
+#include <epblas-parallel/version.h>
 
 extern void escal_(const int *n, const long double *alpha,
                    long double *x, const int *incx);
@@ -37,8 +42,8 @@ int main(void)
     escal_(&n, &ealpha, e, &incx);
     mscal_(&n, malpha, m, &incx);
 
-    printf("epblas-openblas reference — escal(alpha=2): %.1Lf %.1Lf %.1Lf\n",
-           e[0], e[1], e[2]);
+    printf("epblas-openblas %s reference — escal(alpha=2): %.1Lf %.1Lf %.1Lf\n",
+           EPBLAS_PARALLEL_VERSION_STRING, e[0], e[1], e[2]);
     printf("epblas-openblas reference — mscal(alpha=2): %.1f %.1f %.1f\n",
            m[0], m[2], m[4]);
 

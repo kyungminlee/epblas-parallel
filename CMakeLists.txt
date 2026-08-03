@@ -551,10 +551,17 @@ endif()
 # be dragged into C++.
 if(_epblas_openblas_install_targets OR _epblas_openblas_cxx_install_targets)
     if(_epblas_openblas_install_targets)
+        # INCLUDES DESTINATION for the same reason as the epblas-parallel
+        # block: version.h installs unconditionally, but only targets that
+        # carry the include dir make `#include <epblas-parallel/version.h>`
+        # resolve from the install tree. Omitting it here meant an
+        # epblas-openblas-only consumer — the whole point of shipping this
+        # package separately — could not reach the one public header.
         install(TARGETS ${_epblas_openblas_install_targets}
             EXPORT epblas-openblasTargets
             ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
             LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+            INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
         )
         install(EXPORT epblas-openblasTargets
             FILE epblas-openblasTargets.cmake
@@ -574,6 +581,7 @@ if(_epblas_openblas_install_targets OR _epblas_openblas_cxx_install_targets)
             EXPORT epblas-openblasCxxTargets
             ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
             LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+            INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
         )
         install(EXPORT epblas-openblasCxxTargets
             FILE epblas-openblasCxxTargets.cmake
