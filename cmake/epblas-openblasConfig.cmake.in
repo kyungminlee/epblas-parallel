@@ -24,6 +24,10 @@
 # Targets file validates its imported references — hence two export sets. And
 # as there, the C++ block is a capability check, not a language check: it never
 # asks whether CXX is enabled, only whether the pieces resolve.
+#
+# ctest `epblas_parallel_config_template_guard` (label `lint`) holds this file's
+# control flow identical to that one's; the comments are free to differ, the
+# branches are not.
 
 include(CMakeFindDependencyMacro)
 

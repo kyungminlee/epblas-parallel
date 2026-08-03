@@ -21,6 +21,7 @@
  */
 
 #include "ytrsm_kernel.h"
+#include "ygemm_kernel.h"   /* ygemm_serial for the trailing update */
 #include "../common/blas_char.h"
 #include <stdlib.h>
 #include <stdbool.h>
@@ -59,7 +60,6 @@ ptrdiff_t ytrsm_block_size(ptrdiff_t axis, bool l_trans_plain) {
     return 0;                                         /* naive */
 }
 
-
 static const TC ZERO = 0.0L + 0.0Li;
 static const TC ONE  = 1.0L + 0.0Li;
 static const TC NEG_ONE = -1.0L + 0.0Li;
@@ -68,14 +68,6 @@ static inline TC cconj(TC a) { return ~a; }
 
 /* SIDE='L' blocked trailing update — runs inside the calling thread, so it
  * must use the single-thread ygemm (see file header). */
-extern void ygemm_serial(
-    char transa, char transb,
-    ptrdiff_t m, ptrdiff_t n, ptrdiff_t k,
-    const TC *alpha,
-    const TC *a, ptrdiff_t lda,
-    const TC *b, ptrdiff_t ldb,
-    const TC *beta,
-    TC *c, ptrdiff_t ldc);
 
 #define A_(i, j)  a[(size_t)(j) * lda + (i)]
 #define B_(i, j)  b[(size_t)(j) * ldb + (i)]

@@ -196,6 +196,20 @@ if(EPBLAS_PARALLEL_PYTHON3)
         TIMEOUT 60
         LABELS "lint")
 
+    # Packaging lint: the two Config.cmake.in templates implement the same
+    # OpenMP-probe and soft-C++-resolution logic and must keep implementing it.
+    # These run on the CONSUMER's machine at find_package() time, so drift
+    # between them breaks somebody else's configure, on a setup this project
+    # never builds — nothing here compiles, links or is exercised by the fuzz
+    # suite. Comments and diagnostic wording are free to differ; control flow
+    # is not.
+    add_test(NAME epblas_parallel_config_template_guard
+        COMMAND ${EPBLAS_PARALLEL_PYTHON3}
+                ${CMAKE_SOURCE_DIR}/test/check_config_template_drift.py)
+    set_tests_properties(epblas_parallel_config_template_guard PROPERTIES
+        TIMEOUT 60
+        LABELS "lint")
+
     # Doc lint: the kernels cite shared tuning findings by label ("Addendum 18 /
     # Rule 21"). Those labels were unresolvable for a long time — the numbered
     # source they pointed at never made it into the repo — so ~50 of the best

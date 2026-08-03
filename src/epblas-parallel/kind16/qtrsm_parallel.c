@@ -35,6 +35,7 @@
  */
 
 #include "qtrsm_kernel.h"
+#include "qgemm_kernel.h"   /* qgemm_serial for the trailing update */
 #include "../common/epblas_facade.h"
 #include <stddef.h>
 #include <stdbool.h>
@@ -61,15 +62,6 @@ extern void qtrsv_core(
     ptrdiff_t n,
     const TR *restrict a, ptrdiff_t lda,
     TR *restrict x, ptrdiff_t incx);
-
-extern void qgemm_serial(
-    char transa, char transb,
-    ptrdiff_t m, ptrdiff_t n, ptrdiff_t k,
-    const TR *alpha_,
-    const TR *a, ptrdiff_t lda,
-    const TR *b, ptrdiff_t ldb,
-    const TR *beta_,
-    TR *c, ptrdiff_t ldc);
 
 /* Maximum nrhs at which the qtrsv-loop fast path beats column-parallel
  * qtrsm. Derived from qtrsv_blocked's effective scaling:

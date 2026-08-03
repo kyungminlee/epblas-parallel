@@ -11,6 +11,7 @@
  */
 
 #include "ysyrk_kernel.h"
+#include "ygemm_kernel.h"   /* ygemm_serial for the trailing update */
 #include "../common/blas_char.h"
 #include <stdlib.h>
 #include <ctype.h>
@@ -19,15 +20,6 @@
 typedef ysyrk_TC TC;
 
 ptrdiff_t ysyrk_nb(void) { return 32; }
-
-extern void ygemm_serial(
-    char transa, char transb,
-    ptrdiff_t m, ptrdiff_t n, ptrdiff_t k,
-    const TC *alpha,
-    const TC *a, ptrdiff_t lda,
-    const TC *b, ptrdiff_t ldb,
-    const TC *beta,
-    TC *c, ptrdiff_t ldc);
 
 #define A_(i, j)  a[(size_t)(j) * lda + (i)]
 #define C_(i, j)  c[(size_t)(j) * ldc + (i)]

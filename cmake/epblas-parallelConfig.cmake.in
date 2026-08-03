@@ -29,6 +29,11 @@
 # packaging detail. So the block asks the only question that matters — can
 # the pieces be resolved here? — and degrades to "mw unavailable" when they
 # cannot, whatever the reason.
+#
+# The epblas-openblas template implements this same logic; the prose there is a
+# short version pointing back here. ctest `epblas_parallel_config_template_guard`
+# (test/check_config_template_drift.py, label `lint`) holds the two control flows
+# identical — edit one branch here and the suite fails until the twin matches.
 
 include(CMakeFindDependencyMacro)
 

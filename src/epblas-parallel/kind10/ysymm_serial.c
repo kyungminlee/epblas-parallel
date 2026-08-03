@@ -10,6 +10,7 @@
  */
 
 #include "ysymm_kernel.h"
+#include "ygemm_kernel.h"   /* ygemm_serial for the trailing update */
 #include "../common/blas_char.h"
 #include <stdlib.h>
 #include <ctype.h>
@@ -19,15 +20,6 @@ typedef ysymm_TC TC;
 
 /* nb is fixed at 32 (the original symm_nb_pick clamps to [32, 32]). */
 ptrdiff_t ysymm_nb(void) { return 32; }
-
-extern void ygemm_serial(
-    char transa, char transb,
-    ptrdiff_t m, ptrdiff_t n, ptrdiff_t k,
-    const TC *alpha,
-    const TC *a, ptrdiff_t lda,
-    const TC *b, ptrdiff_t ldb,
-    const TC *beta,
-    TC *c, ptrdiff_t ldc);
 
 static const TC ZERO = 0.0L + 0.0Li;
 static const TC ONE  = 1.0L + 0.0Li;
