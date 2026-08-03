@@ -156,7 +156,7 @@ void qgemv_core(
         #pragma omp parallel if(use_omp)
         {
             ptrdiff_t tid = 0, nth = 1;
-            if (use_omp) { tid = omp_get_thread_num(); nth = omp_get_num_threads(); }
+            if (use_omp) { tid = blas_omp_thread_num(); nth = blas_omp_num_threads(); }
             const ptrdiff_t i_lo = blas_part_bound(m, tid, nth);
             const ptrdiff_t i_hi = blas_part_bound(m, tid + 1, nth);
             qgemv_n_stride1_slice(n, i_lo, i_hi, alpha, a, lda, x, y);
@@ -170,7 +170,7 @@ void qgemv_core(
         #pragma omp parallel if(use_omp)
         {
             ptrdiff_t tid = 0, nth = 1;
-            if (use_omp) { tid = omp_get_thread_num(); nth = omp_get_num_threads(); }
+            if (use_omp) { tid = blas_omp_thread_num(); nth = blas_omp_num_threads(); }
             const ptrdiff_t j_lo = blas_part_bound(n, tid, nth);
             const ptrdiff_t j_hi = blas_part_bound(n, tid + 1, nth);
             qgemv_t_stride1_slice(m, j_lo, j_hi, alpha, a, lda, x, y);
@@ -185,7 +185,7 @@ void qgemv_core(
         #pragma omp parallel if(use_omp)
         {
             ptrdiff_t tid = 0, nth = 1;
-            if (use_omp) { tid = omp_get_thread_num(); nth = omp_get_num_threads(); }
+            if (use_omp) { tid = blas_omp_thread_num(); nth = blas_omp_num_threads(); }
             const ptrdiff_t lo = blas_part_bound(span, tid, nth);
             const ptrdiff_t hi = blas_part_bound(span, tid + 1, nth);
             qgemv_general_stride_slice(m, n, TRANS, alpha, a, lda, x, incx, y, incy, lo, hi);

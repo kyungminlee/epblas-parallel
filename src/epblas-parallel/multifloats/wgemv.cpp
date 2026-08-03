@@ -139,7 +139,7 @@ static void wgemv_n_contig(std::ptrdiff_t m, std::ptrdiff_t n, TC alpha, const T
     #pragma omp parallel if(use_omp)
     {
         std::ptrdiff_t tid = 0, nth = 1;
-        if (use_omp) { tid = omp_get_thread_num(); nth = omp_get_num_threads(); }
+        if (use_omp) { tid = blas_omp_thread_num(); nth = blas_omp_num_threads(); }
         /* Disjoint row slices, boundaries floored to a multiple of 4 so the
          * vector blocks stay within one thread; the last thread owns the tail. */
         const std::ptrdiff_t i_lo = blas_part_bound(m, tid, nth) & ~static_cast<std::ptrdiff_t>(3);
@@ -165,7 +165,7 @@ static void wgemv_n_contig(std::ptrdiff_t m, std::ptrdiff_t n, TC alpha, const T
     #pragma omp parallel if(use_omp)
     {
         std::ptrdiff_t tid = 0, nth = 1;
-        if (use_omp) { tid = omp_get_thread_num(); nth = omp_get_num_threads(); }
+        if (use_omp) { tid = blas_omp_thread_num(); nth = blas_omp_num_threads(); }
         const std::ptrdiff_t i_lo = blas_part_bound(m, tid, nth);
         const std::ptrdiff_t i_hi = blas_part_bound(m, tid + 1, nth);
         for (std::ptrdiff_t j = 0; j < n; ++j) {

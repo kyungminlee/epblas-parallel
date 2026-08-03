@@ -18,6 +18,7 @@
  */
 
 #include "xl3_complex.h"
+#include "../common/blas_omp.h"
 #include <quadmath.h>
 #include <stddef.h>
 #include <stdbool.h>
@@ -484,7 +485,7 @@ void xtrsm_packed(bool lside, bool upper, bool trans, bool conj, bool unit,
     const size_t bp_bytes = (size_t)KC * (size_t)round_up(NC, NR) * sizeof(T) * 2;
 
 #ifdef _OPENMP
-    ptrdiff_t nthreads = omp_in_parallel() ? 1 : omp_get_max_threads();
+    ptrdiff_t nthreads = omp_in_parallel() ? 1 : blas_omp_max_threads();
     if (nthreads < 1) nthreads = 1;
 #else
     ptrdiff_t nthreads = 1;
@@ -529,8 +530,8 @@ void xtrsm_packed(bool lside, bool upper, bool trans, bool conj, bool unit,
 #endif
     {
 #ifdef _OPENMP
-        ptrdiff_t tid = omp_get_thread_num();
-        ptrdiff_t nth = omp_get_num_threads();
+        ptrdiff_t tid = blas_omp_thread_num();
+        ptrdiff_t nth = blas_omp_num_threads();
 #else
         ptrdiff_t tid = 0, nth = 1;
 #endif

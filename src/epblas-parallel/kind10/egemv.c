@@ -117,8 +117,8 @@ void egemv_core(
 #ifdef _OPENMP
                 #pragma omp parallel
                 {
-                    const ptrdiff_t tid = omp_get_thread_num();
-                    const ptrdiff_t nth  = omp_get_num_threads();
+                    const ptrdiff_t tid = blas_omp_thread_num();
+                    const ptrdiff_t nth  = blas_omp_num_threads();
                     const ptrdiff_t i_lo = blas_part_bound(m, tid, nth);
                     const ptrdiff_t i_hi = blas_part_bound(m, tid + 1, nth);
                     EGEMV_N_BODY(i_lo, i_hi);
@@ -161,8 +161,8 @@ void egemv_core(
 #ifdef _OPENMP
                 #pragma omp parallel
                 {
-                    const ptrdiff_t tid = omp_get_thread_num();
-                    const ptrdiff_t nth  = omp_get_num_threads();
+                    const ptrdiff_t tid = blas_omp_thread_num();
+                    const ptrdiff_t nth  = blas_omp_num_threads();
                     const ptrdiff_t i_lo = blas_part_bound(m, tid, nth);
                     const ptrdiff_t i_hi = blas_part_bound(m, tid + 1, nth);
                     EGEMV_N_INCY1_BODY(i_lo, i_hi);
@@ -214,8 +214,8 @@ void egemv_core(
 #ifdef _OPENMP
                 #pragma omp parallel
                 {
-                    const ptrdiff_t tid = omp_get_thread_num();
-                    const ptrdiff_t nth  = omp_get_num_threads();
+                    const ptrdiff_t tid = blas_omp_thread_num();
+                    const ptrdiff_t nth  = blas_omp_num_threads();
                     const ptrdiff_t i_lo = blas_part_bound(m, tid, nth);
                     const ptrdiff_t i_hi = blas_part_bound(m, tid + 1, nth);
                     EGEMV_N_STRIDED_BODY(i_lo, i_hi);

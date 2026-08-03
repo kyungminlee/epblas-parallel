@@ -123,8 +123,8 @@ __attribute__((noinline)) static bool qnrm2_omp(ptrdiff_t n, const TR *x, TR *ou
     TR pbig[QNRM2_MAX_CPUS] = {0}, pmed[QNRM2_MAX_CPUS] = {0}, psml[QNRM2_MAX_CPUS] = {0};
     #pragma omp parallel num_threads(nthreads)
     {
-        ptrdiff_t tid = omp_get_thread_num();
-        ptrdiff_t nth = omp_get_num_threads();
+        ptrdiff_t tid = blas_omp_thread_num();
+        ptrdiff_t nth = blas_omp_num_threads();
         ptrdiff_t lo = blas_part_bound(n, tid, nth);
         ptrdiff_t hi = blas_part_bound(n, tid + 1, nth);
         if (lo < hi) qnrm2_bucket(hi - lo, x + lo, &pbig[tid], &pmed[tid], &psml[tid]);

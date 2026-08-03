@@ -36,6 +36,37 @@ static inline ptrdiff_t blas_omp_max_threads(void) {
 static inline ptrdiff_t blas_omp_max_threads(void) { return 1; }
 #endif
 
+/* The other two runtime queries, wrapped for the same reason. `blas_omp_max_threads`
+ * had a wrapper from the start and these did not, so hundreds of call sites
+ * open-coded `ptrdiff_t tid = omp_get_thread_num();` and did their own widening —
+ * the exact thing the invariant above forbids, and invisible to the old
+ * check_int_boundary.py, which scanned for bare-`int` declarations and saw a
+ * correct-looking ptrdiff_t one. That guard now also bans the raw omp_get_*()
+ * calls outside this file, so the gap cannot reopen.
+ *
+ * The distinction the names make is the load-bearing part. `blas_omp_max_threads()`
+ * is what the runtime *could* give you; `blas_omp_num_threads()` is the size of the
+ * team you are *actually in*. A partition must divide by the second and index by
+ * `blas_omp_thread_num()`, or the tail of the range goes uncomputed when the two
+ * differ (OMP_DYNAMIC=TRUE, OMP_THREAD_LIMIT, pool pressure). That defect was live
+ * in 16 kind10 sites until it was fixed alongside these wrappers; pair them with
+ * blas_part_bound() below and it cannot be spelled wrongly.
+ *
+ * Outside a parallel region both return 1, which is what the serial fallbacks want. */
+#ifdef _OPENMP
+static inline ptrdiff_t blas_omp_thread_num(void) {
+    int v = omp_get_thread_num();
+    return (v < 0) ? 0 : v;
+}
+static inline ptrdiff_t blas_omp_num_threads(void) {
+    int v = omp_get_num_threads();
+    return (v < 1) ? 1 : v;
+}
+#else
+static inline ptrdiff_t blas_omp_thread_num(void) { return 0; }
+static inline ptrdiff_t blas_omp_num_threads(void) { return 1; }
+#endif
+
 /* Whether threading is worth attempting at all: more than one thread is
  * available. The canonical spelling of the `blas_omp_max_threads() > 1` capability
  * check that gates every threaded dispatch — wrap it once so the "can we thread"

@@ -35,8 +35,8 @@ static void wcopy_core(std::ptrdiff_t n,
             std::ptrdiff_t nthreads = blas_omp_max_threads();
             #pragma omp parallel num_threads(nthreads)
             {
-                std::ptrdiff_t tid = omp_get_thread_num();
-                std::ptrdiff_t nth = omp_get_num_threads();
+                std::ptrdiff_t tid = blas_omp_thread_num();
+                std::ptrdiff_t nth = blas_omp_num_threads();
                 std::ptrdiff_t lo, hi; mf_omp::even_slice(n, tid, nth, lo, hi);
                 for (std::ptrdiff_t i = lo; i < hi; ++i) y[i] = x[i];
             }

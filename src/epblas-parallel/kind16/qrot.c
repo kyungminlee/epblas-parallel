@@ -36,7 +36,7 @@ __attribute__((noinline)) static bool qrot_omp(ptrdiff_t n, TR *x, ptrdiff_t inc
     if (incx == 1 && incy == 1) {
         #pragma omp parallel num_threads(nthreads)
         {
-            ptrdiff_t tid = omp_get_thread_num(), nth = omp_get_num_threads();
+            ptrdiff_t tid = blas_omp_thread_num(), nth = blas_omp_num_threads();
             ptrdiff_t lo = blas_part_bound(n, tid, nth);
             ptrdiff_t hi = blas_part_bound(n, tid + 1, nth);
             if (lo < hi) qrot_unit(hi - lo, x + lo, y + lo, c, s);

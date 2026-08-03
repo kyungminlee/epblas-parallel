@@ -70,8 +70,8 @@ static void wtrmm_core(
         if (use_omp) {
             #pragma omp parallel
             {
-                std::ptrdiff_t tid = omp_get_thread_num();
-                std::ptrdiff_t nth  = omp_get_num_threads();
+                std::ptrdiff_t tid = blas_omp_thread_num();
+                std::ptrdiff_t nth  = blas_omp_num_threads();
                 std::ptrdiff_t js  = blas_part_bound(n, tid, nth);
                 std::ptrdiff_t je  = blas_part_bound(n, tid + 1, nth);
                 wtrmm_L_slice(UPLO, TRANS, use_blocked, js, je, m, nb, alpha,
@@ -94,7 +94,7 @@ static void wtrmm_core(
         {
             std::ptrdiff_t tid = 0, nth = 1;
 #ifdef _OPENMP
-            if (use_omp) { tid = omp_get_thread_num(); nth = omp_get_num_threads(); }
+            if (use_omp) { tid = blas_omp_thread_num(); nth = blas_omp_num_threads(); }
 #endif
             std::ptrdiff_t i_lo = blas_part_bound(m, tid, nth);
             std::ptrdiff_t i_hi = blas_part_bound(m, tid + 1, nth);

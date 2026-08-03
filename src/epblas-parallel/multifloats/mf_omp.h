@@ -164,7 +164,7 @@ constexpr std::ptrdiff_t L1_MAX_CPUS = 64;
 
 /* l1_team(): the requested team size for the L1 wrappers — global max threads
  * clamped to L1_MAX_CPUS. The ACTUAL team the runtime delivers
- * (omp_get_num_threads()) may be smaller (omp_dynamic, resource pressure),
+ * (blas_omp_num_threads()) may be smaller (omp_dynamic, resource pressure),
  * which is why the wrappers below pre-initialize every requested slot. */
 static inline std::ptrdiff_t l1_team()
 {
@@ -191,8 +191,8 @@ static inline T partial_reduce(std::ptrdiff_t n, const T &zero, Slice &&slice, F
     for (std::ptrdiff_t t = 0; t < nthreads; ++t) partial[t] = zero;
     #pragma omp parallel num_threads(nthreads)
     {
-        std::ptrdiff_t tid = omp_get_thread_num();
-        std::ptrdiff_t nth = omp_get_num_threads();
+        std::ptrdiff_t tid = blas_omp_thread_num();
+        std::ptrdiff_t nth = blas_omp_num_threads();
         std::ptrdiff_t lo, hi; even_slice(n, tid, nth, lo, hi);
         if (lo < hi) partial[tid] = slice(lo, hi);
     }
@@ -219,8 +219,8 @@ static inline std::ptrdiff_t partial_argmax(std::ptrdiff_t n, const V &vzero,
     for (std::ptrdiff_t t = 0; t < nthreads; ++t) { idx[t] = 0; val[t] = vzero; }
     #pragma omp parallel num_threads(nthreads)
     {
-        std::ptrdiff_t tid = omp_get_thread_num();
-        std::ptrdiff_t nth = omp_get_num_threads();
+        std::ptrdiff_t tid = blas_omp_thread_num();
+        std::ptrdiff_t nth = blas_omp_num_threads();
         std::ptrdiff_t lo, hi; even_slice(n, tid, nth, lo, hi);
         if (lo < hi) {
             V bv = vzero;

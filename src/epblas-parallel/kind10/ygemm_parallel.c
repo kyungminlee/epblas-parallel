@@ -107,8 +107,8 @@ static void ygemm_core(
             if (bt) {
                 #pragma omp parallel
                 {
-                    ptrdiff_t tid = omp_get_thread_num();
-                    ptrdiff_t nth = omp_get_num_threads();
+                    ptrdiff_t tid = blas_omp_thread_num();
+                    ptrdiff_t nth = blas_omp_num_threads();
                     ptrdiff_t js  = blas_part_bound(n, tid, nth);
                     ptrdiff_t je  = blas_part_bound(n, tid + 1, nth);
                     for (ptrdiff_t j2 = js; j2 < je; ++j2) {
@@ -131,8 +131,8 @@ static void ygemm_core(
         }
         #pragma omp parallel
         {
-            ptrdiff_t tid = omp_get_thread_num();
-            ptrdiff_t nth  = omp_get_num_threads();
+            ptrdiff_t tid = blas_omp_thread_num();
+            ptrdiff_t nth  = blas_omp_num_threads();
             ptrdiff_t js  = blas_part_bound(n, tid, nth);
             ptrdiff_t je  = blas_part_bound(n, tid + 1, nth);
             ygemm_dispatch(klass, js, je, m, k, alpha, a, lda, b, ldb,

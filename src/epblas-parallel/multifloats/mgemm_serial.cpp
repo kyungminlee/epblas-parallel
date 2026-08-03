@@ -207,8 +207,11 @@ simd_writeback(__m256d alpha_h, __m256d alpha_l,
  *         + 2 (scratch)
  * For MR=3 NR_PAN=1 → 12, MR=2 NR_PAN=2 → 16, MR=3 NR_PAN=2 → 20 (spills).
  *
- * MGEMM_SIMD_MR / MGEMM_SIMD_NR_PAN (cmake cache vars) pick MR and
- * NR_PAN at compile time.
+ * MGEMM_SIMD_MR / MGEMM_SIMD_NR_PAN pick MR and NR_PAN at compile
+ * time. They are compile definitions, not cache variables — to
+ * override, set the MBLAS_SIMD_MR / MBLAS_SIMD_NR_PAN cache vars
+ * (src/epblas-parallel/multifloats/CMakeLists.txt), which is where
+ * these two definitions get their values.
  */
 #ifndef MGEMM_SIMD_MR
 #define MGEMM_SIMD_MR 4

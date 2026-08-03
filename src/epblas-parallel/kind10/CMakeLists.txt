@@ -5,9 +5,11 @@
 # points listed below (full L1/L2/L3 coverage for the e/y prefixes).
 #
 # Linking model: see doc/dev/architecture.md. The top-level CMakeLists.txt
-# wraps this archive in an INTERFACE composite that links `_parallel`
-# WHOLE_ARCHIVE before the serial migrated archive so overlay symbols
-# win. This file builds the `_parallel` half only.
+# wraps this archive in an INTERFACE composite (epblas-parallel::eyblas) that
+# pulls it in WHOLE_ARCHIVE, so every Fortran-callable symbol the overlay
+# defines reaches the consumer. There is no serial baseline behind it — a
+# routine the overlay does not cover is an honest link error, not a silent
+# fallback. This file builds the archive; the composite lives up top.
 
 set(_kernels
     egemv.c
@@ -131,8 +133,10 @@ set(_split_sources
     esymm_serial.c
 )
 
-# Publish the overlay-covered routine names so the BLAS section in
-# cmake/CMakeLists.txt knows what to rename in the consistency archive.
+# Publish the overlay-covered routine names. src/epblas-parallel/CMakeLists.txt
+# re-exports them per target as EPBLAS_PARALLEL_OVERLAY_ROUTINES_<target>, and
+# test/CMakeLists.txt reads that list to know what to rename when it builds the
+# `${prefix}blas_migrated` A/B archive.
 # Strip the .c suffix from each kernel filename; the split routines
 # (egemm, etrsm, ygemm) are appended by hand (their file basenames don't
 # match the routine name — see above).

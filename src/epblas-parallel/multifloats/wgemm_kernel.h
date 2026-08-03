@@ -40,7 +40,7 @@ void wgemm_inner_kernel(std::ptrdiff_t ib, std::ptrdiff_t jb, std::ptrdiff_t pb,
                         const wgemm_T *Ap, const wgemm_T *Bp,
                         wgemm_T *C, std::ptrdiff_t ldc);
 
-#ifdef WBLAS_SIMD_DD
+#ifdef MBLAS_SIMD_DD
 /* SIMD panel width W = simd_fast::NR * WGEMM_SIMD_NR_PAN (runtime accessor so
  * the parallel driver can size the SoA Bp pad without the SIMD headers). */
 std::ptrdiff_t wgemm_simd_pack_W(void);
@@ -54,7 +54,7 @@ void wgemm_inner_kernel_simd_complex(std::ptrdiff_t ib, std::ptrdiff_t jb, std::
                                      const double *Bp_rh, const double *Bp_rl,
                                      const double *Bp_ih, const double *Bp_il,
                                      wgemm_T *C, std::ptrdiff_t ldc);
-#endif /* WBLAS_SIMD_DD */
+#endif /* MBLAS_SIMD_DD */
 
 /* Pure single-thread GEMM, by-value ptrdiff_t core (no OpenMP). Shares the
  * ABI of wgemm_core so callers already inside a parallel region (e.g. wtrsm)

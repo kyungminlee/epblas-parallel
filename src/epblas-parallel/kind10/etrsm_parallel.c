@@ -18,6 +18,7 @@
 
 #include <stddef.h>
 #include <stdbool.h>
+#include "../common/blas_omp.h"
 #include "../common/blas_char.h"
 #include "../common/blas_math.h"
 #include <stdlib.h>
@@ -62,7 +63,7 @@ static void etrsm_core(
     const ptrdiff_t K_eff = lside ? m : n;
 
 #ifdef _OPENMP
-    ptrdiff_t nthreads = omp_get_max_threads();
+    ptrdiff_t nthreads = blas_omp_max_threads();
     if (nthreads < 1) nthreads = 1;
 #else
     ptrdiff_t nthreads = 1;
@@ -150,8 +151,8 @@ static void etrsm_core(
 #endif
     {
 #ifdef _OPENMP
-        ptrdiff_t tid = omp_get_thread_num();
-        ptrdiff_t nth = omp_get_num_threads();
+        ptrdiff_t tid = blas_omp_thread_num();
+        ptrdiff_t nth = blas_omp_num_threads();
 #else
         ptrdiff_t tid = 0, nth = 1;
 #endif

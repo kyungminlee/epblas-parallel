@@ -166,7 +166,7 @@ static ptrdiff_t ytpmv_omp(bool upper, bool is_t, bool conj, bool nounit, ptrdif
     tpmv_partition(upper, n, nthreads, range_m);
     #pragma omp parallel num_threads(nthreads)
     {
-        ptrdiff_t tid = omp_get_thread_num();
+        ptrdiff_t tid = blas_omp_thread_num();
         TC *y = is_t ? buf_all : &buf_all[(size_t)tid * (size_t)n];
         ptrdiff_t m_from, m_to;
         if (upper) { m_from = range_m[nthreads - tid - 1]; m_to = range_m[nthreads - tid]; }

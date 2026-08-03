@@ -101,7 +101,7 @@ static bool xtrmv_omp(bool upper, bool trans_t, bool conj_a, bool nounit, ptrdif
         const bool blk = (rng != NULL);
         #pragma omp parallel num_threads(nthreads)
         {
-            const ptrdiff_t tid = omp_get_thread_num();
+            const ptrdiff_t tid = blas_omp_thread_num();
             TC *y_priv = &y_priv_all[(size_t)tid * n];  /* calloc-zeroed */
             if (!upper) {
                 #pragma omp for schedule(static, 1)

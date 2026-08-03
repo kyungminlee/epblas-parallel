@@ -158,7 +158,7 @@ __attribute__((noinline)) static bool mnrm2_omp(std::ptrdiff_t n, const TR *x, T
     double scale_hi = 0.0;
     #pragma omp parallel num_threads(nthreads) reduction(max:scale_hi)
     {
-        std::ptrdiff_t tid = omp_get_thread_num(), nth = omp_get_num_threads();
+        std::ptrdiff_t tid = blas_omp_thread_num(), nth = blas_omp_num_threads();
         std::ptrdiff_t lo, hi; mf_omp::even_slice(n, tid, nth, lo, hi);
         if (lo < hi) {
             double local = mnrm2_maxabs_unit(hi - lo, x + lo);

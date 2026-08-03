@@ -121,8 +121,8 @@ static const TC ONE  = 1.0Q + 0.0Qi;
         if (n >= XTRSM_OMP_MIN && blas_omp_max_threads() > 1                 \
                               && !omp_in_parallel()) {                       \
             _Pragma("omp parallel") {                                       \
-                ptrdiff_t tid = omp_get_thread_num();                             \
-                ptrdiff_t nth  = omp_get_num_threads();                            \
+                ptrdiff_t tid = blas_omp_thread_num();                             \
+                ptrdiff_t nth  = blas_omp_num_threads();                            \
                 ptrdiff_t js  = blas_part_bound(n, tid, nth);                   \
                 ptrdiff_t je  = blas_part_bound(n, tid + 1, nth);             \
                 core(js, je, m, alpha, a, lda, b, ldb, nounit);             \
@@ -136,8 +136,8 @@ static const TC ONE  = 1.0Q + 0.0Qi;
         if (n >= XTRSM_OMP_MIN && blas_omp_max_threads() > 1                 \
                               && !omp_in_parallel()) {                       \
             _Pragma("omp parallel") {                                       \
-                ptrdiff_t tid = omp_get_thread_num();                             \
-                ptrdiff_t nth  = omp_get_num_threads();                            \
+                ptrdiff_t tid = blas_omp_thread_num();                             \
+                ptrdiff_t nth  = blas_omp_num_threads();                            \
                 ptrdiff_t js  = blas_part_bound(n, tid, nth);                   \
                 ptrdiff_t je  = blas_part_bound(n, tid + 1, nth);             \
                 core(js, je, m, alpha, a, lda, b, ldb, nounit, cflag);      \
@@ -151,8 +151,8 @@ static const TC ONE  = 1.0Q + 0.0Qi;
         if (m >= XTRSM_OMP_MIN && blas_omp_max_threads() > 1                 \
                               && !omp_in_parallel()) {                       \
             _Pragma("omp parallel") {                                       \
-                ptrdiff_t tid = omp_get_thread_num();                             \
-                ptrdiff_t nth  = omp_get_num_threads();                            \
+                ptrdiff_t tid = blas_omp_thread_num();                             \
+                ptrdiff_t nth  = blas_omp_num_threads();                            \
                 ptrdiff_t is  = blas_part_bound(m, tid, nth);                   \
                 ptrdiff_t ie  = blas_part_bound(m, tid + 1, nth);             \
                 core(is, ie, n, alpha, a, lda, b, ldb, nounit);             \
@@ -166,8 +166,8 @@ static const TC ONE  = 1.0Q + 0.0Qi;
         if (m >= XTRSM_OMP_MIN && blas_omp_max_threads() > 1                 \
                               && !omp_in_parallel()) {                       \
             _Pragma("omp parallel") {                                       \
-                ptrdiff_t tid = omp_get_thread_num();                             \
-                ptrdiff_t nth  = omp_get_num_threads();                            \
+                ptrdiff_t tid = blas_omp_thread_num();                             \
+                ptrdiff_t nth  = blas_omp_num_threads();                            \
                 ptrdiff_t is  = blas_part_bound(m, tid, nth);                   \
                 ptrdiff_t ie  = blas_part_bound(m, tid + 1, nth);             \
                 core(is, ie, n, alpha, a, lda, b, ldb, nounit, cflag);      \
@@ -371,7 +371,7 @@ static void xtrsm_blocked_core(
     {
         ptrdiff_t tid = 0, nth = 1;
 #ifdef _OPENMP
-        if (use_omp) { tid = omp_get_thread_num(); nth = omp_get_num_threads(); }
+        if (use_omp) { tid = blas_omp_thread_num(); nth = blas_omp_num_threads(); }
 #endif
         const ptrdiff_t j_lo = blas_part_bound(n, tid, nth);
         const ptrdiff_t j_hi = blas_part_bound(n, tid + 1, nth);

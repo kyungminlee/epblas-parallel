@@ -103,8 +103,8 @@ static ptrdiff_t qtrsm_qtrsv_loop_max(ptrdiff_t m) {
         if (n >= QTRSM_OMP_MIN && blas_omp_max_threads() > 1                \
                               && !omp_in_parallel()) {                      \
             _Pragma("omp parallel") {                                       \
-                ptrdiff_t tid = omp_get_thread_num();                            \
-                ptrdiff_t nth  = omp_get_num_threads();                           \
+                ptrdiff_t tid = blas_omp_thread_num();                            \
+                ptrdiff_t nth  = blas_omp_num_threads();                           \
                 ptrdiff_t js  = blas_part_bound(n, tid, nth);               \
                 ptrdiff_t je  = blas_part_bound(n, tid + 1, nth);           \
                 core(js, je, m, alpha, a, lda, b, ldb, nounit);            \
@@ -118,8 +118,8 @@ static ptrdiff_t qtrsm_qtrsv_loop_max(ptrdiff_t m) {
         if (m >= QTRSM_OMP_MIN && blas_omp_max_threads() > 1                \
                               && !omp_in_parallel()) {                      \
             _Pragma("omp parallel") {                                       \
-                ptrdiff_t tid = omp_get_thread_num();                            \
-                ptrdiff_t nth  = omp_get_num_threads();                           \
+                ptrdiff_t tid = blas_omp_thread_num();                            \
+                ptrdiff_t nth  = blas_omp_num_threads();                           \
                 ptrdiff_t is  = blas_part_bound(m, tid, nth);               \
                 ptrdiff_t ie  = blas_part_bound(m, tid + 1, nth);           \
                 core(is, ie, n, alpha, a, lda, b, ldb, nounit);            \
@@ -275,7 +275,7 @@ static void qtrsm_blocked_core(
     {
         ptrdiff_t tid = 0, nth = 1;
 #ifdef _OPENMP
-        if (use_omp) { tid = omp_get_thread_num(); nth = omp_get_num_threads(); }
+        if (use_omp) { tid = blas_omp_thread_num(); nth = blas_omp_num_threads(); }
 #endif
         const ptrdiff_t j_lo = blas_part_bound(n, tid, nth);
         const ptrdiff_t j_hi = blas_part_bound(n, tid + 1, nth);

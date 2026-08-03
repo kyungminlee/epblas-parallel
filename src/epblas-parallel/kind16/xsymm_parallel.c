@@ -123,8 +123,8 @@ static void xsymm_core(
 #endif
     {
 #ifdef _OPENMP
-        ptrdiff_t tid = omp_get_thread_num();
-        ptrdiff_t nth = omp_get_num_threads();
+        ptrdiff_t tid = blas_omp_thread_num();
+        ptrdiff_t nth = blas_omp_num_threads();
 #else
         ptrdiff_t tid = 0, nth = 1;
 #endif

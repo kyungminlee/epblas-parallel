@@ -40,7 +40,7 @@ __attribute__((noinline)) static bool qscal_omp(ptrdiff_t n, TR alpha, TR *x, pt
     if (incx == 1) {
         #pragma omp parallel num_threads(nthreads)
         {
-            ptrdiff_t tid = omp_get_thread_num(), nth = omp_get_num_threads();
+            ptrdiff_t tid = blas_omp_thread_num(), nth = blas_omp_num_threads();
             ptrdiff_t lo = blas_part_bound(n, tid, nth);
             ptrdiff_t hi = blas_part_bound(n, tid + 1, nth);
             if (lo < hi) qscal_unit(hi - lo, alpha, x + lo);

@@ -97,8 +97,8 @@ static void qsymm_core(
 #endif
         {
 #ifdef _OPENMP
-            const ptrdiff_t tid = omp_get_thread_num();
-            const ptrdiff_t nth = omp_get_num_threads();
+            const ptrdiff_t tid = blas_omp_thread_num();
+            const ptrdiff_t nth = blas_omp_num_threads();
 #else
             const ptrdiff_t tid = 0, nth = 1;
 #endif

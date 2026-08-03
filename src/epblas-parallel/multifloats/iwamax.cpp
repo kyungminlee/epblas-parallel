@@ -8,7 +8,7 @@
 #include "../common/blas_omp.h"
 #include "mf_omp.h"
 #endif
-#ifdef WBLAS_SIMD_DD
+#ifdef MBLAS_SIMD_DD
 #include <immintrin.h>
 #include "mf_simd_exact.h"
 #endif
@@ -26,7 +26,7 @@ using mf_pred::mag;
 using mf_pred::gt;
 inline R cabs1(TC const &z) { return mag(z.re) + mag(z.im); }
 
-#ifdef WBLAS_SIMD_DD
+#ifdef MBLAS_SIMD_DD
 /* AVX2+FMA SoA argmax — target("avx2,fma") so it builds under a pre-Haswell
  * baseline -march; reached only behind the mf_have_avx2_fma() probe below. */
 #pragma GCC push_options
@@ -136,7 +136,7 @@ __attribute__((noinline)) ptrdiff_t iwamax_scan_simd(ptrdiff_t n, const TC *x, R
  * Sandybridge/Ivy. */
 inline ptrdiff_t iwamax_scan(ptrdiff_t n, const TC *x, R *bv_out)
 {
-#ifdef WBLAS_SIMD_DD
+#ifdef MBLAS_SIMD_DD
     if (mf_have_avx2_fma()) return iwamax_scan_simd(n, x, bv_out);
 #endif
     ptrdiff_t best = 0;

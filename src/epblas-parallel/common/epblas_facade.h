@@ -43,7 +43,7 @@
  * (`int` LP64 / `int64_t` ILP64) appear in exactly two places, both in common/:
  *   (1) here — the facade layer, the public Fortran by-reference ABI; and
  *   (2) common/blas_omp.h — the OpenMP runtime wrapper, where the raw `int`
- *       from omp_get_max_threads()/omp_get_thread_num() is widened to ptrdiff_t
+ *       from blas_omp_max_threads()/blas_omp_thread_num() is widened to ptrdiff_t
  *       at the boundary so no caller downstream handles `int`.
  * Inside the library (kind10/ kind16/ multifloats/) every quantity is one of:
  *   - ptrdiff_t — sizes, indices, leading dims, strides, thread ids/counts,

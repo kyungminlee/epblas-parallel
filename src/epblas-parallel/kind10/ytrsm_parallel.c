@@ -52,8 +52,8 @@ static const TC ZERO = 0.0L + 0.0Li;
     {                                                                       \
         if (n >= YTRSM_OMP_N_MIN && blas_omp_max_threads() > 1) {            \
             _Pragma("omp parallel") {                                       \
-                ptrdiff_t tid = omp_get_thread_num();                             \
-                ptrdiff_t nth  = omp_get_num_threads();                            \
+                ptrdiff_t tid = blas_omp_thread_num();                             \
+                ptrdiff_t nth  = blas_omp_num_threads();                            \
                 ptrdiff_t js  = blas_part_bound(n, tid, nth);                   \
                 ptrdiff_t je  = blas_part_bound(n, tid + 1, nth);             \
                 core(js, je, m, alpha, a, lda, b, ldb, nounit);             \
@@ -66,8 +66,8 @@ static const TC ZERO = 0.0L + 0.0Li;
     {                                                                       \
         if (n >= YTRSM_OMP_N_MIN && blas_omp_max_threads() > 1) {            \
             _Pragma("omp parallel") {                                       \
-                ptrdiff_t tid = omp_get_thread_num();                             \
-                ptrdiff_t nth  = omp_get_num_threads();                            \
+                ptrdiff_t tid = blas_omp_thread_num();                             \
+                ptrdiff_t nth  = blas_omp_num_threads();                            \
                 ptrdiff_t js  = blas_part_bound(n, tid, nth);                   \
                 ptrdiff_t je  = blas_part_bound(n, tid + 1, nth);             \
                 core(js, je, m, alpha, a, lda, b, ldb, nounit, cflag);      \
@@ -104,8 +104,8 @@ static void blocked_dispatch(enum ytrsm_variant V, ptrdiff_t m, ptrdiff_t n, ptr
     if (n >= YTRSM_OMP_N_MIN && blas_omp_max_threads() > 1) {
         #pragma omp parallel
         {
-            ptrdiff_t tid = omp_get_thread_num();
-            ptrdiff_t nth  = omp_get_num_threads();
+            ptrdiff_t tid = blas_omp_thread_num();
+            ptrdiff_t nth  = blas_omp_num_threads();
             ptrdiff_t js  = blas_part_bound(n, tid, nth);
             ptrdiff_t je  = blas_part_bound(n, tid + 1, nth);
             ytrsm_blocked_chunk(V, js, je, m, nb, alpha, a, lda, b, ldb, nounit);
@@ -127,8 +127,8 @@ static void blocked_dispatch_R(bool upper, bool trans, bool conj,
     if (m >= YTRSM_OMP_N_MIN && blas_omp_max_threads() > 1) {
         #pragma omp parallel
         {
-            ptrdiff_t tid = omp_get_thread_num();
-            ptrdiff_t nth  = omp_get_num_threads();
+            ptrdiff_t tid = blas_omp_thread_num();
+            ptrdiff_t nth  = blas_omp_num_threads();
             ptrdiff_t is  = blas_part_bound(m, tid, nth);
             ptrdiff_t ie  = blas_part_bound(m, tid + 1, nth);
             ytrsm_R_blocked_chunk(upper, trans, conj, is, ie, n, nb, alpha,
@@ -150,8 +150,8 @@ static void blocked_dispatch_R(bool upper, bool trans, bool conj,
                      const TC *a, ptrdiff_t lda, TC *b, ptrdiff_t ldb, bool nounit) {      \
         if (m >= YTRSM_OMP_N_MIN && blas_omp_max_threads() > 1) {            \
             _Pragma("omp parallel") {                                       \
-                ptrdiff_t tid = omp_get_thread_num();                             \
-                ptrdiff_t nth  = omp_get_num_threads();                            \
+                ptrdiff_t tid = blas_omp_thread_num();                             \
+                ptrdiff_t nth  = blas_omp_num_threads();                            \
                 ptrdiff_t is  = blas_part_bound(m, tid, nth);                   \
                 ptrdiff_t ie  = blas_part_bound(m, tid + 1, nth);             \
                 core(is, ie, n, alpha, a, lda, b, ldb, nounit);             \
@@ -163,8 +163,8 @@ static void blocked_dispatch_R(bool upper, bool trans, bool conj,
                      const TC *a, ptrdiff_t lda, TC *b, ptrdiff_t ldb, bool nounit) {      \
         if (m >= YTRSM_OMP_N_MIN && blas_omp_max_threads() > 1) {            \
             _Pragma("omp parallel") {                                       \
-                ptrdiff_t tid = omp_get_thread_num();                             \
-                ptrdiff_t nth  = omp_get_num_threads();                            \
+                ptrdiff_t tid = blas_omp_thread_num();                             \
+                ptrdiff_t nth  = blas_omp_num_threads();                            \
                 ptrdiff_t is  = blas_part_bound(m, tid, nth);                   \
                 ptrdiff_t ie  = blas_part_bound(m, tid + 1, nth);             \
                 core(is, ie, n, alpha, a, lda, b, ldb, nounit, cflag);      \

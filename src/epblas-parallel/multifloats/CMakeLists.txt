@@ -206,8 +206,13 @@ endif()
 # NO global -mavx2/-mfma (that would poison the baseline code). Non-x86 builds
 # leave MBLAS_SIMD_DD undefined so the intrinsic bodies compile out to scalar.
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|amd64|AMD64")
+    # One macro for the whole archive, real and complex alike. There was a
+    # second name, WBLAS_SIMD_DD, guarding the w (complex double-double)
+    # sources; it was defined on the same line as this one, unconditionally,
+    # and so could never have a different value. Two names that always agree
+    # only invite a future edit that makes them disagree.
     target_compile_definitions(${LIB_PREFIX}blas_parallel PRIVATE
-        MBLAS_SIMD_DD=1 WBLAS_SIMD_DD=1)
+        MBLAS_SIMD_DD=1)
 
     # MR — register-tile rows for the SIMD micro-kernel.
     # Empirical sweep on Raptor Lake (i3-1315U) at OMP=1 s=1024:

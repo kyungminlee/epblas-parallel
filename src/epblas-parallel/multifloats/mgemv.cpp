@@ -83,8 +83,8 @@ static void mgemv_n_contig_simd(std::ptrdiff_t m, std::ptrdiff_t n, TR alpha, co
     {
         std::ptrdiff_t tid = 0, nth = nthreads;
 #ifdef _OPENMP
-        tid = omp_get_thread_num();
-        nth = omp_get_num_threads();
+        tid = blas_omp_thread_num();
+        nth = blas_omp_num_threads();
 #endif
         const std::ptrdiff_t lo = blas_part_bound(m, tid, nth);
         const std::ptrdiff_t hi = blas_part_bound(m, tid + 1, nth);
@@ -140,8 +140,8 @@ static void mgemv_n_contig(std::ptrdiff_t m, std::ptrdiff_t n, TR alpha, const T
     {
         std::ptrdiff_t tid = 0, nth = nthreads;
 #ifdef _OPENMP
-        tid = omp_get_thread_num();
-        nth = omp_get_num_threads();
+        tid = blas_omp_thread_num();
+        nth = blas_omp_num_threads();
 #endif
         const std::ptrdiff_t lo = blas_part_bound(m, tid, nth);
         const std::ptrdiff_t hi = blas_part_bound(m, tid + 1, nth);

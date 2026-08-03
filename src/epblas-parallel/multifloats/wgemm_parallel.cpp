@@ -95,7 +95,7 @@ static void wgemm_core(
     {
         TC *Ap = static_cast<TC *>(std::aligned_alloc(
             64, static_cast<std::size_t>(MC) * KC * sizeof(TC)));
-#ifdef WBLAS_SIMD_DD
+#ifdef MBLAS_SIMD_DD
         /* Runtime AVX2/FMA dispatch: SIMD SoA path on Haswell+, scalar fallback
          * (always compiled below) on pre-Haswell CPUs. See mf_dispatch.h.
          * The probe answers identically on every thread, so the whole team

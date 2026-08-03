@@ -89,8 +89,8 @@ static void qgemm_core(
 #ifdef _OPENMP
         #pragma omp parallel
         {
-            const ptrdiff_t nt  = omp_get_num_threads();
-            const ptrdiff_t tid = omp_get_thread_num();
+            const ptrdiff_t nt  = blas_omp_num_threads();
+            const ptrdiff_t tid = blas_omp_thread_num();
             const ptrdiff_t base = n / nt, rem = n % nt;
             const ptrdiff_t j0 = tid * base + (tid < rem ? tid : rem);
             const ptrdiff_t j1 = j0 + base + (tid < rem ? 1 : 0);

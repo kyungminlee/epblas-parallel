@@ -351,9 +351,9 @@ __attribute__((noinline)) static ptrdiff_t ygbmv_n_omp(
 
     #pragma omp parallel num_threads(nthreads)
     {
-        ptrdiff_t tid = omp_get_thread_num();
-        ptrdiff_t lo = ((ptrdiff_t)m * tid) / nthreads;
-        ptrdiff_t hi = ((ptrdiff_t)m * (tid + 1)) / nthreads;
+        ptrdiff_t tid = blas_omp_thread_num();
+        ptrdiff_t lo = blas_part_bound(m, tid, blas_omp_num_threads());
+        ptrdiff_t hi = blas_part_bound(m, tid + 1, blas_omp_num_threads());
         gbmv_n_rowgather(m, n, kl, ku, lo, hi, a, lda, xptr, alpha, y, (ptrdiff_t)incy);
     }
 
@@ -414,9 +414,9 @@ __attribute__((noinline)) static ptrdiff_t ygbmv_t_omp(
 
     #pragma omp parallel num_threads(nthreads)
     {
-        ptrdiff_t tid = omp_get_thread_num();
-        ptrdiff_t lo = ((ptrdiff_t)n * tid) / nthreads;
-        ptrdiff_t hi = ((ptrdiff_t)n * (tid + 1)) / nthreads;
+        ptrdiff_t tid = blas_omp_thread_num();
+        ptrdiff_t lo = blas_part_bound(n, tid, blas_omp_num_threads());
+        ptrdiff_t hi = blas_part_bound(n, tid + 1, blas_omp_num_threads());
         gbmv_t_colgather(m, n, kl, ku, lo, hi, a, lda, xptr, alpha, y, (ptrdiff_t)incy, noconj);
     }
 

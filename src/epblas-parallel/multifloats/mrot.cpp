@@ -88,8 +88,8 @@ __attribute__((noinline)) static std::ptrdiff_t mrot_omp(std::ptrdiff_t n, TR c,
     std::ptrdiff_t nthreads = blas_omp_max_threads();
     #pragma omp parallel num_threads(nthreads)
     {
-        std::ptrdiff_t tid = omp_get_thread_num();
-        std::ptrdiff_t nth = omp_get_num_threads();
+        std::ptrdiff_t tid = blas_omp_thread_num();
+        std::ptrdiff_t nth = blas_omp_num_threads();
         std::ptrdiff_t lo, hi; mf_omp::even_slice(n, tid, nth, lo, hi);
         if (lo < hi) mrot_unit(hi - lo, c, s, x + lo, y + lo);
     }

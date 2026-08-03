@@ -170,7 +170,7 @@ static void esymv_core(
 #ifdef _OPENMP
                 #pragma omp parallel num_threads(nthreads)
                 {
-                    const ptrdiff_t tid = omp_get_thread_num();
+                    const ptrdiff_t tid = blas_omp_thread_num();
                     TR *y_priv = &y_priv_all[(size_t)tid * n];  /* calloc-zeroed */
 
                     if (UPLO == 'L') {

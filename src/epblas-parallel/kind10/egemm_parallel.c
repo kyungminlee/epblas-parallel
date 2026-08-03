@@ -29,6 +29,7 @@
  *   - REAL(KIND=10) ↔ `long double` (x86-64 80-bit extended)
  */
 
+#include "../common/blas_omp.h"
 #include "egemm_kernel.h"
 #include "../common/blas_char.h"
 #include "../common/epblas_facade.h"
@@ -90,7 +91,7 @@ static void egemm_core(
     }
 
 #ifdef _OPENMP
-    const bool tn_serial = (omp_get_max_threads() <= 1);
+    const bool tn_serial = (blas_omp_max_threads() <= 1);
 #else
     const bool tn_serial = true;
 #endif
@@ -112,7 +113,7 @@ static void egemm_core(
      * `nthr` blocks. The cap is local to this threaded entry; the shared
      * policy (used by the serial path and the L3 routines, which partition
      * other axes) is untouched. Only shrinks MC; stays a multiple of MR. */
-    const ptrdiff_t nthr = omp_get_max_threads();
+    const ptrdiff_t nthr = blas_omp_max_threads();
     if (nthr > 1) {
         ptrdiff_t cap = blas_round_up((m + nthr - 1) / nthr, MR);
         if (cap < MR) cap = MR;

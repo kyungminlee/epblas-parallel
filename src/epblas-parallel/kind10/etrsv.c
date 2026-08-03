@@ -400,7 +400,7 @@ void etrsv_blocked(
     {
         ptrdiff_t tid = 0, nth = 1;
 #ifdef _OPENMP
-        if (use_omp) { tid = omp_get_thread_num(); nth = omp_get_num_threads(); }
+        if (use_omp) { tid = blas_omp_thread_num(); nth = blas_omp_num_threads(); }
 #endif
 
         if (TRANS == 'N' && UPLO == 'L') {

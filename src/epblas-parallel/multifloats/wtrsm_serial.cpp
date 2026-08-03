@@ -6,7 +6,7 @@
  *   - scalar column "core" kernels for SIDE='L' (LLN/LUN + LLT/LLC/LUT/LUC via
  *     a conj flag) and the SIDE='R' cores (RLN/RUN + RLT/RLC/RUT/RUC),
  *   - the AVX2 4-wide SIMD diagonal kernels (SIDE='L' packed-SoA and SIDE='R'
- *     4-row chunks), under WBLAS_SIMD_DD,
+ *     4-row chunks), under MBLAS_SIMD_DD,
  *   - the block-size policy and the blocked SIDE='L' chunk worker, whose
  *     trailing-matrix update routes through wgemm_serial (no nested OpenMP),
  *   - the per-slice workers wtrsm_L_slice / wtrsm_R_slice (declared in
@@ -31,7 +31,7 @@
 #include "mf_util.h"
 #include "mf_dispatch.h"   /* MF_SIMD_TARGET + mf_have_avx2_fma() runtime gate */
 
-#ifdef WBLAS_SIMD_DD
+#ifdef MBLAS_SIMD_DD
 #include "mf_simd_fast.h"   /* mul, add, neg, cmul/add */
 #include "mf_simd_exact.h"
 #include <immintrin.h>
@@ -233,7 +233,7 @@ inline void wtrsm_rutc_core(std::ptrdiff_t m, std::ptrdiff_t n, TC alpha,
 
 /* ── SIMD 4-wide diagonal kernels (complex). ─────────────────── */
 
-#ifdef WBLAS_SIMD_DD
+#ifdef MBLAS_SIMD_DD
 
 /* AVX2+FMA under a possibly pre-Haswell baseline -march: these SIMD kernels and
  * their helpers are compiled with the feature enabled and reached only behind
@@ -813,7 +813,7 @@ inline void wtrsm_simd_diag_R(wtrsm_r_op op, std::ptrdiff_t m, std::ptrdiff_t n,
 
 #pragma GCC pop_options
 
-#endif  /* WBLAS_SIMD_DD */
+#endif  /* MBLAS_SIMD_DD */
 
 /* ── Blocked SIDE='L' chunk worker: serial blocked-TRSM over one column slice
  * [j_start, j_end). The wgemm trailing update routes through wgemm_serial. */
@@ -850,7 +850,7 @@ void blocked_chunk(wtrsm_variant V, std::ptrdiff_t j_start, std::ptrdiff_t j_end
 
     /* Diagonal-solve helper macros (alpha=1 since we prescaled). AVX2/FMA SIMD
      * path at runtime on Haswell+, scalar otherwise; both arms compiled. */
-#ifdef WBLAS_SIMD_DD
+#ifdef MBLAS_SIMD_DD
 #define DIAG_C(op_simd, scalar_core, ib_arg)                              \
     do {                                                                   \
         if (mf_have_avx2_fma() && (ib_arg) <= kMaxBlockM)                  \
@@ -954,7 +954,7 @@ void wtrsm_L_slice(char UPLO, char TRANS, std::ptrdiff_t use_blocked,
         blocked_chunk(V, j_start, j_end, m, nb, alpha, a, lda, b, ldb, nounit);
         return;
     }
-#ifdef WBLAS_SIMD_DD
+#ifdef MBLAS_SIMD_DD
     /* Unblocked but still SIMD: the 4-column packed-SoA diagonal kernels handle
      * any M <= kMaxBlockM, so the small-M path (below 2*nb, where blocking would
      * not pay) runs vectorized instead of the scalar cores. Same kernels the
@@ -990,7 +990,7 @@ void wtrsm_R_slice(char UPLO, char TRANS, std::ptrdiff_t row_lo, std::ptrdiff_t 
     const std::ptrdiff_t Mslice = row_hi - row_lo;
     if (Mslice <= 0) return;
     TC *b_slice = b + row_lo;
-#ifdef WBLAS_SIMD_DD
+#ifdef MBLAS_SIMD_DD
     if (mf_have_avx2_fma()) {
         wtrsm_r_op op;
         if (TRANS == 'N')      op = (UPLO == 'L') ? WTR_RLN : WTR_RUN;

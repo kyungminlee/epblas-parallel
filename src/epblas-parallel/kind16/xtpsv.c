@@ -239,9 +239,9 @@ __attribute__((noinline)) static bool xtpsv_omp(
                 if (j1 >= n) break;
                 #pragma omp parallel num_threads(nthreads)
                 {
-                    ptrdiff_t tid = omp_get_thread_num();
-                    ptrdiff_t rlo = j1 + blas_part_bound(n - j1, tid, omp_get_num_threads());
-                    ptrdiff_t rhi = j1 + blas_part_bound(n - j1, tid + 1, omp_get_num_threads());
+                    ptrdiff_t tid = blas_omp_thread_num();
+                    ptrdiff_t rlo = j1 + blas_part_bound(n - j1, tid, blas_omp_num_threads());
+                    ptrdiff_t rhi = j1 + blas_part_bound(n - j1, tid + 1, blas_omp_num_threads());
                     for (ptrdiff_t i = j0; i < j1; ++i) {
                         const TC xi = x[i];
                         if (xi == zero) continue;
@@ -257,9 +257,9 @@ __attribute__((noinline)) static bool xtpsv_omp(
                 if (j0 <= 0) break;
                 #pragma omp parallel num_threads(nthreads)
                 {
-                    ptrdiff_t tid = omp_get_thread_num();
-                    ptrdiff_t rlo = blas_part_bound(j0, tid, omp_get_num_threads());
-                    ptrdiff_t rhi = blas_part_bound(j0, tid + 1, omp_get_num_threads());
+                    ptrdiff_t tid = blas_omp_thread_num();
+                    ptrdiff_t rlo = blas_part_bound(j0, tid, blas_omp_num_threads());
+                    ptrdiff_t rhi = blas_part_bound(j0, tid + 1, blas_omp_num_threads());
                     for (ptrdiff_t i = j0; i < j1; ++i) {
                         const TC xi = x[i];
                         if (xi == zero) continue;
@@ -276,9 +276,9 @@ __attribute__((noinline)) static bool xtpsv_omp(
                 if (j1 < n) {
                     #pragma omp parallel num_threads(nthreads)
                     {
-                        ptrdiff_t tid = omp_get_thread_num();
-                        ptrdiff_t ilo = j0 + blas_part_bound(j1 - j0, tid, omp_get_num_threads());
-                        ptrdiff_t ihi = j0 + blas_part_bound(j1 - j0, tid + 1, omp_get_num_threads());
+                        ptrdiff_t tid = blas_omp_thread_num();
+                        ptrdiff_t ilo = j0 + blas_part_bound(j1 - j0, tid, blas_omp_num_threads());
+                        ptrdiff_t ihi = j0 + blas_part_bound(j1 - j0, tid + 1, blas_omp_num_threads());
                         for (ptrdiff_t i = ilo; i < ihi; ++i) {
                             const TC *restrict col = &ap[cbL(i, n)];
                             TC s = zero;
@@ -295,9 +295,9 @@ __attribute__((noinline)) static bool xtpsv_omp(
                 if (j0 > 0) {
                     #pragma omp parallel num_threads(nthreads)
                     {
-                        ptrdiff_t tid = omp_get_thread_num();
-                        ptrdiff_t ilo = j0 + blas_part_bound(j1 - j0, tid, omp_get_num_threads());
-                        ptrdiff_t ihi = j0 + blas_part_bound(j1 - j0, tid + 1, omp_get_num_threads());
+                        ptrdiff_t tid = blas_omp_thread_num();
+                        ptrdiff_t ilo = j0 + blas_part_bound(j1 - j0, tid, blas_omp_num_threads());
+                        ptrdiff_t ihi = j0 + blas_part_bound(j1 - j0, tid + 1, blas_omp_num_threads());
                         for (ptrdiff_t i = ilo; i < ihi; ++i) {
                             const TC *restrict col = &ap[cbU(i)];
                             TC s = zero;

@@ -20,7 +20,7 @@
 #include <cctype>
 #include "mf_dispatch.h"   /* MF_SIMD_TARGET + mf_have_avx2_fma() runtime gate */
 
-#ifdef WBLAS_SIMD_DD
+#ifdef MBLAS_SIMD_DD
 #include "mf_simd_fast.h"
 #include <immintrin.h>
 #endif
@@ -114,7 +114,7 @@ void wgemm_inner_kernel(std::ptrdiff_t ib, std::ptrdiff_t jb, std::ptrdiff_t pb,
     }
 }
 
-#ifdef WBLAS_SIMD_DD
+#ifdef MBLAS_SIMD_DD
 
 #ifndef WGEMM_SIMD_MR
 #define WGEMM_SIMD_MR 1
@@ -369,7 +369,7 @@ void wgemm_inner_kernel_simd_complex(std::ptrdiff_t ib, std::ptrdiff_t jb, std::
 
 #pragma GCC pop_options
 
-#endif /* WBLAS_SIMD_DD */
+#endif /* MBLAS_SIMD_DD */
 
 extern "C" void wgemm_serial(
     char transa, char transb,
@@ -401,7 +401,7 @@ extern "C" void wgemm_serial(
 
     TC *Ap = static_cast<TC *>(std::aligned_alloc(
         64, static_cast<std::size_t>(MC) * KC * sizeof(TC)));
-#ifdef WBLAS_SIMD_DD
+#ifdef MBLAS_SIMD_DD
     /* AVX2/FMA SIMD path at runtime on Haswell+; scalar fallback below is always
      * compiled and taken on pre-Haswell CPUs. See mf_dispatch.h. */
     if (mf_have_avx2_fma()) {
@@ -440,7 +440,7 @@ extern "C" void wgemm_serial(
         std::free(Bp_il);
         return;
     }
-#endif /* WBLAS_SIMD_DD */
+#endif /* MBLAS_SIMD_DD */
     TC *Bp = static_cast<TC *>(std::aligned_alloc(
         64, static_cast<std::size_t>(KC) * NC * sizeof(TC)));
     if (Ap && Bp) {

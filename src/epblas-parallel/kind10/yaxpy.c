@@ -30,7 +30,7 @@ static bool yaxpy_omp(ptrdiff_t n, TC alpha, const TC *x, TC *y)
     ptrdiff_t nthreads = blas_omp_max_threads();
     #pragma omp parallel num_threads(nthreads)
     {
-        ptrdiff_t tid = omp_get_thread_num(), nth = omp_get_num_threads();
+        ptrdiff_t tid = blas_omp_thread_num(), nth = blas_omp_num_threads();
         ptrdiff_t lo = blas_part_bound(n, tid, nth);
         ptrdiff_t hi = blas_part_bound(n, tid + 1, nth);
         if (lo < hi) yaxpy_unit(hi - lo, alpha, x + lo, y + lo);

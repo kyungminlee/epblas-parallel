@@ -49,8 +49,8 @@ __attribute__((noinline)) static bool ixamax_omp(ptrdiff_t n, const TC *x, ptrdi
     for (ptrdiff_t i = 0; i < nthreads; ++i) { pval[i] = -1.0Q; pidx[i] = -1; }
     #pragma omp parallel num_threads(nthreads)
     {
-        ptrdiff_t tid = omp_get_thread_num();
-        ptrdiff_t nth = omp_get_num_threads();
+        ptrdiff_t tid = blas_omp_thread_num();
+        ptrdiff_t nth = blas_omp_num_threads();
         ptrdiff_t lo = blas_part_bound(n, tid, nth);
         ptrdiff_t hi = blas_part_bound(n, tid + 1, nth);
         if (lo < hi) {

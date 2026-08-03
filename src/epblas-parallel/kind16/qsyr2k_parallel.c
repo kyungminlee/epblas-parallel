@@ -27,6 +27,7 @@
  */
 
 #include "qsyr2k_kernel.h"
+#include "../common/blas_omp.h"
 #include "../common/blas_char.h"
 #include "../common/blas_math.h"
 #include "qsyrk_kernel.h"   /* qsyrk_beta_{u,l} — shared triangular β pre-pass */
@@ -84,7 +85,7 @@ static void qsyr2k_core(
     const size_t bp_bytes = (size_t)KC * (size_t)blas_round_up(NC, NR) * sizeof(TR);
 
 #ifdef _OPENMP
-    ptrdiff_t nthreads = omp_get_max_threads();
+    ptrdiff_t nthreads = blas_omp_max_threads();
     if (nthreads < 1) nthreads = 1;
 #else
     ptrdiff_t nthreads = 1;
@@ -147,8 +148,8 @@ static void qsyr2k_core(
 #endif
         {
 #ifdef _OPENMP
-            const ptrdiff_t tid = omp_get_thread_num();
-            const ptrdiff_t nth = omp_get_num_threads();
+            const ptrdiff_t tid = blas_omp_thread_num();
+            const ptrdiff_t nth = blas_omp_num_threads();
 #else
             const ptrdiff_t tid = 0, nth = 1;
 #endif
