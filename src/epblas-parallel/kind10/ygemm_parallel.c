@@ -27,6 +27,7 @@
 #ifdef _OPENMP
 #include <omp.h>
 #include "../common/blas_omp.h"
+#include "../common/blas_pack_arena.h"
 #endif
 
 #include "ygemm_kernel.h"
@@ -99,35 +100,56 @@ static void ygemm_core(
          * dot re-reads each B row M times. With 4 threads at N≥128 the
          * scattered B traffic (a 256×256 complex(10) panel is 2 MB) makes
          * it bandwidth-bound — par loses to ob's packed B. Transpose B^T
-         * into a contiguous K×N buffer ONCE (folding conj_b in), then run
-         * it as a TN dot over contiguous Bt: same l-order, bit-identical,
-         * and TN already threads well. Cheap O(N·K) vs the O(M·N·K) GEMM. */
+         * into contiguous K-major columns (folding conj_b in), then run
+         * them as TN dots over contiguous Bt: same l-order, bit-identical,
+         * and TN already threads well. Cheap O(N·K) vs the O(M·N·K) GEMM.
+         *
+         * Buffering: NOT one k×n heap block per call (32 MB at N=K=1024,
+         * 128 MB at 2048 — allocator traffic plus cold pages every call).
+         * Each thread instead owns a ~4 MB grow-only pack arena (reused
+         * across calls) and walks its column slice in arena-sized chunks:
+         * transpose a chunk, consume it, repeat. Chunking keeps every dot
+         * over the full contiguous k, so the result stays bit-identical
+         * while the footprint drops to nthreads·4 MB and stays warm. */
         if (klass == Y_TT && k >= 8) {
-            TC *bt = malloc((size_t)k * (size_t)n * sizeof(TC));
-            if (bt) {
-                #pragma omp parallel
-                {
-                    ptrdiff_t tid = blas_omp_thread_num();
-                    ptrdiff_t nth = blas_omp_num_threads();
-                    ptrdiff_t js  = blas_part_bound(n, tid, nth);
-                    ptrdiff_t je  = blas_part_bound(n, tid + 1, nth);
-                    for (ptrdiff_t j2 = js; j2 < je; ++j2) {
-                        TC *btj = &bt[(size_t)j2 * k];
-                        for (ptrdiff_t l = 0; l < k; ++l) {
-                            const TC v = b[(size_t)l * ldb + j2];
-                            btj[l] = conj_b ? ~v : v;
+            enum { YGEMM_TT_ARENA_BYTES = 4 << 20 };
+            ptrdiff_t chunk_cols =
+                (ptrdiff_t)(YGEMM_TT_ARENA_BYTES / ((size_t)k * sizeof(TC)));
+            if (chunk_cols < 1) chunk_cols = 1;
+            const size_t need = (size_t)chunk_cols * (size_t)k * sizeof(TC);
+            #pragma omp parallel
+            {
+                ptrdiff_t tid = blas_omp_thread_num();
+                ptrdiff_t nth = blas_omp_num_threads();
+                ptrdiff_t js  = blas_part_bound(n, tid, nth);
+                ptrdiff_t je  = blas_part_bound(n, tid + 1, nth);
+                static __thread TC *g_bt = NULL;
+                static __thread size_t g_bt_cap = 0;
+                g_bt = blas_pack_arena_reserve(g_bt, &g_bt_cap, need);
+                if (g_bt) {
+                    for (ptrdiff_t js0 = js; js0 < je; js0 += chunk_cols) {
+                        const ptrdiff_t jn =
+                            (je - js0 < chunk_cols) ? (je - js0) : chunk_cols;
+                        for (ptrdiff_t j2 = 0; j2 < jn; ++j2) {
+                            TC *btj = &g_bt[(size_t)j2 * k];
+                            for (ptrdiff_t l = 0; l < k; ++l) {
+                                const TC v = b[(size_t)l * ldb + (js0 + j2)];
+                                btj[l] = conj_b ? ~v : v;
+                            }
                         }
+                        /* Chunk columns are LOCAL [0,jn) in g_bt; C stays at
+                         * its global offset. Threads share nothing. */
+                        ygemm_tn_core(0, jn, m, k, alpha, a, lda, g_bt, k,
+                                      &c[(size_t)js0 * ldc], ldc, conj_a);
                     }
-                    /* Each thread transposes and consumes only its own
-                     * [js,je) columns of bt — no cross-thread sharing,
-                     * so no barrier needed. */
-                    ygemm_tn_core(js, je, m, k, alpha, a, lda, bt, k,
-                                  c, ldc, conj_a);
+                } else {
+                    /* Arena failed: strided TT on this slice — same l-order,
+                     * bit-identical, just bandwidth-bound. */
+                    ygemm_tt_core(js, je, m, k, alpha, a, lda, b, ldb,
+                                  c, ldc, conj_a, conj_b);
                 }
-                free(bt);
-                return;
             }
-            /* malloc failed — fall through to the strided core. */
+            return;
         }
         #pragma omp parallel
         {
