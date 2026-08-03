@@ -45,8 +45,8 @@ program fuzz_${routine}$
     fails = 0
     sentinel_fails = 0
     do ic = 1, ncases
-        n = rand_int_log(1, 96)
-        k = rand_int_log(1, 96)
+        n = rand_size_degen(ic, 2, 1, 96)
+        k = rand_size_degen(ic, 3, 1, 96)
         tol = max(10.0_rk, 4.0_rk * real(k, rk)) * eps
         call random_number(u)
         if (u < 0.5_8) then; uplo = 'L'; else; uplo = 'U'; end if

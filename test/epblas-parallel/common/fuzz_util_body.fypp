@@ -11,6 +11,7 @@ module fuzz_util
     private
     public :: read_seed, read_cases, seed_rng
     public :: rand_int_log, rand_size_salted, salted_case
+    public :: rand_size_degen, degen_case
     public :: rand_trans, rand_trans_complex
     public :: rand_alpha_beta, rand_alpha_beta_complex
     public :: fill_matrix_real, max_rel_err_real, check_sentinels_real
@@ -128,6 +129,43 @@ contains
             k = rand_int_log(lo, cap)
         end if
     end function rand_size_salted
+
+    ! True on the cases rand_size_degen collapses to zero. `which` selects
+    ! WHICH dimension collapses: pass 1 for the first extent, 2 for the
+    ! second, 3 for the third (m/n/k in gemm; n/k in the syrk-shaped
+    ! bodies), so the residues stagger and each degenerate axis is
+    ! exercised ALONE. Zeroing them together only tests the outermost
+    ! `if (m == 0 .or. n == 0 .or. k == 0) return` guard; the case that
+    ! actually catches a packing loop running ahead of that guard is one
+    ! extent zero while the others are large.
+    !
+    ! Period 16, and 1..3 are deliberately outside {0, 8} — the residues
+    ! salted_case() claims mod 16 — so a size is never asked to be both
+    ! pinned into a gated regime and zero.
+    function degen_case(ic, which) result(d)
+        integer, intent(in) :: ic, which
+        logical :: d
+        d = (mod(ic, 16) == which)
+    end function degen_case
+
+    ! Degenerate-size draw: rand_int_log(lo, cap) as usual, but 0 on the
+    ! cases degen_case() selects. Reference BLAS admits extent 0 (only
+    ! negative extents are an XERBLA error) and specifies exactly what
+    ! must happen: gemm returns untouched unless beta /= 1, in which case
+    ! k == 0 still owes the caller C := beta*C. Nothing in the suite
+    ! reached that branch before this helper — every size draw started at
+    ! 1 — so the quick-return paths of the hand-written overlays were
+    ! covered by inspection only.
+    !
+    ! Consumes one RNG draw either way, so the stream stays aligned
+    ! across cases exactly as rand_size_salted does. The zero is applied
+    ! after the draw rather than instead of it for that reason.
+    function rand_size_degen(ic, which, lo, cap) result(k)
+        integer, intent(in) :: ic, which, lo, cap
+        integer :: k
+        k = rand_int_log(lo, cap)
+        if (degen_case(ic, which)) k = 0
+    end function rand_size_degen
 
     function rand_trans() result(c)
         character :: c

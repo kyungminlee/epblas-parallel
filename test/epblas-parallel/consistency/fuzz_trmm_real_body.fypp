@@ -53,8 +53,8 @@ program fuzz_${routine}$
     fails = 0
     sentinel_fails = 0
     do ic = 1, ncases
-        m = rand_int_log(1, 128)
-        n = rand_int_log(1, 128)
+        m = rand_size_degen(ic, 1, 1, 128)
+        n = rand_size_degen(ic, 2, 1, 128)
         call random_number(u)
         if (u < 0.5_8) then; side = 'L'; else; side = 'R'; end if
         call random_number(u)

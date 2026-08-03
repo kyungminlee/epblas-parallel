@@ -48,8 +48,8 @@ program fuzz_${routine}$
     fails = 0
     sentinel_fails = 0
     do i = 1, ncases
-        n = rand_int_log(1, 256)
-        k = rand_int_log(1, 256)
+        n = rand_size_degen(i, 2, 1, 256)
+        k = rand_size_degen(i, 3, 1, 256)
         tol = max(10.0_rk, 4.0_rk * real(k, rk)) * eps
         call random_number(u); uplo = merge('U', 'L', u < 0.5_8)
         ta = rand_trans(); tb = rand_trans()
