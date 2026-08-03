@@ -42,7 +42,7 @@ static void qspr2_contig(char UPLO, ptrdiff_t n, TR alpha,
     const bool prodfirst = (n < QSPR2_PRODFIRST_MAX);  /* see QSPR2_PRODFIRST_MAX */
     if (UPLO == 'U') {
 #ifdef _OPENMP
-        const bool use_omp = (n >= QSPR2_OMP_MIN && blas_omp_max_threads() > 1);
+        const bool use_omp = (n >= QSPR2_OMP_MIN && blas_omp_should_thread());
         #pragma omp parallel for if(use_omp) schedule(static, 8)
 #endif
         for (ptrdiff_t j = 0; j < n; ++j) {
@@ -56,7 +56,7 @@ static void qspr2_contig(char UPLO, ptrdiff_t n, TR alpha,
         }
     } else {
 #ifdef _OPENMP
-        const bool use_omp = (n >= QSPR2_OMP_MIN && blas_omp_max_threads() > 1);
+        const bool use_omp = (n >= QSPR2_OMP_MIN && blas_omp_should_thread());
         #pragma omp parallel for if(use_omp) schedule(static, 8)
 #endif
         for (ptrdiff_t j = 0; j < n; ++j) {
@@ -99,7 +99,7 @@ void qspr2_core(
      * direct in-place loop (mirrors the kind10 yher2 gate).  See
      * project_l2_strided_gather. */
 #ifdef _OPENMP
-    const bool would_thread = (n >= QSPR2_OMP_MIN && blas_omp_max_threads() > 1);
+    const bool would_thread = (n >= QSPR2_OMP_MIN && blas_omp_should_thread());
 #else
     const bool would_thread = false;
 #endif

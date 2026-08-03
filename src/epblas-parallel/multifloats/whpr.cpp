@@ -43,7 +43,7 @@ static void whpr_contig(char UPLO, std::ptrdiff_t n, R alpha, TC *ap, const TC *
 {
     if (UPLO == 'U') {
 #ifdef _OPENMP
-        const bool use_omp = (n >= WHPR_OMP_MIN && blas_omp_available());
+        const bool use_omp = (n >= WHPR_OMP_MIN && blas_omp_should_thread());
         /* static,1: cyclic interleave balances the triangular packed-column skew;
          * complex DD rank-1 work per element dominates any false sharing. */
         #pragma omp parallel for if(use_omp) schedule(static, 1)
@@ -61,7 +61,7 @@ static void whpr_contig(char UPLO, std::ptrdiff_t n, R alpha, TC *ap, const TC *
         }
     } else {
 #ifdef _OPENMP
-        const bool use_omp = (n >= WHPR_OMP_MIN && blas_omp_available());
+        const bool use_omp = (n >= WHPR_OMP_MIN && blas_omp_should_thread());
         #pragma omp parallel for if(use_omp) schedule(static, 1)
 #endif
         for (std::ptrdiff_t j = 0; j < n; ++j) {

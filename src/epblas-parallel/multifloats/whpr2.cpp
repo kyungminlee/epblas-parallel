@@ -88,7 +88,7 @@ static void whpr2_core(
     }
 
 #ifdef _OPENMP
-    const bool use_omp = (n >= WHPR2_OMP_MIN && blas_omp_available());
+    const bool use_omp = (n >= WHPR2_OMP_MIN && blas_omp_should_thread());
 #endif
     if (UPLO == 'U') {
 #ifdef _OPENMP

@@ -34,7 +34,7 @@ void qsyr_core(
     if (n == 0 || alpha == zero) return;
 
     if (incx == 1) {
-        const bool use_omp = (n >= QSYR_OMP_MIN && blas_omp_max_threads() > 1);
+        const bool use_omp = (n >= QSYR_OMP_MIN && blas_omp_should_thread());
         /* Branch on use_omp at C source level — `#pragma omp parallel for
          * if(use_omp)` outlines unconditionally. */
 #define QSYR_BODY                                                            \

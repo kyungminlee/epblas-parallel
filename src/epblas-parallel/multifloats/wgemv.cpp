@@ -135,7 +135,7 @@ static void wgemv_n_contig(std::ptrdiff_t m, std::ptrdiff_t n, TC alpha, const T
         y_rh[i] = 0.0; y_rl[i] = 0.0; y_ih[i] = 0.0; y_il[i] = 0.0;
     }
 #ifdef _OPENMP
-    const bool use_omp = (m >= WGEMV_OMP_MIN && blas_omp_available());
+    const bool use_omp = (m >= WGEMV_OMP_MIN && blas_omp_should_thread());
     #pragma omp parallel if(use_omp)
     {
         std::ptrdiff_t tid = 0, nth = 1;
@@ -161,7 +161,7 @@ static void wgemv_n_contig(std::ptrdiff_t m, std::ptrdiff_t n, TC alpha, const T
     }
 #endif
 #ifdef _OPENMP
-    const bool use_omp = (m >= WGEMV_OMP_MIN && blas_omp_available());
+    const bool use_omp = (m >= WGEMV_OMP_MIN && blas_omp_should_thread());
     #pragma omp parallel if(use_omp)
     {
         std::ptrdiff_t tid = 0, nth = 1;
@@ -217,7 +217,7 @@ static void wgemv_t_contig_simd(std::ptrdiff_t m, std::ptrdiff_t n, TC alpha, co
     const __m256d zerov = _mm256_setzero_pd();
     /* Each output column j is independent (reads shared x SoA, writes y[j]). */
 #ifdef _OPENMP
-    const bool use_omp = (n >= WGEMV_OMP_MIN && blas_omp_available());
+    const bool use_omp = (n >= WGEMV_OMP_MIN && blas_omp_should_thread());
     #pragma omp parallel for if(use_omp) schedule(static)
 #endif
     for (std::ptrdiff_t j = 0; j < n; ++j) {
@@ -280,7 +280,7 @@ static void wgemv_t_contig(std::ptrdiff_t m, std::ptrdiff_t n, TC alpha, const T
     if (mf_have_avx2_fma()) { wgemv_t_contig_simd(m, n, alpha, a, lda, x, y, conj_a); return; }
 #endif
 #ifdef _OPENMP
-    const bool use_omp = (n >= WGEMV_OMP_MIN && blas_omp_available());
+    const bool use_omp = (n >= WGEMV_OMP_MIN && blas_omp_should_thread());
     #pragma omp parallel for if(use_omp) schedule(static)
 #endif
     for (std::ptrdiff_t j = 0; j < n; ++j) {

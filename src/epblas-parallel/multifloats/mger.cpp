@@ -102,7 +102,7 @@ static void mger_core(
     const std::ptrdiff_t jy0 = (incy < 0) ? -(n - 1) * incy : 0;
     const std::ptrdiff_t ix0 = (incx < 0) ? -(m - 1) * incx : 0;
 #ifdef _OPENMP
-    const bool use_omp = (n >= MGER_OMP_MIN && blas_omp_available());
+    const bool use_omp = (n >= MGER_OMP_MIN && blas_omp_should_thread());
 #endif
 
 #ifdef MBLAS_SIMD_DD

@@ -131,7 +131,7 @@ static void yhpr2_contig(char UPLO, ptrdiff_t n, TC alpha,
     const TC zero = 0.0L + 0.0Li;
     if (UPLO == 'U') {
 #ifdef _OPENMP
-        const bool use_omp = (n >= YHPR2_OMP_MIN && blas_omp_max_threads() > 1);
+        const bool use_omp = (n >= YHPR2_OMP_MIN && blas_omp_should_thread());
         #pragma omp parallel for if(use_omp) schedule(static, 1)
 #endif
         for (ptrdiff_t j = 0; j < n; ++j) {
@@ -144,7 +144,7 @@ static void yhpr2_contig(char UPLO, ptrdiff_t n, TC alpha,
         }
     } else {
 #ifdef _OPENMP
-        const bool use_omp = (n >= YHPR2_OMP_MIN && blas_omp_max_threads() > 1);
+        const bool use_omp = (n >= YHPR2_OMP_MIN && blas_omp_should_thread());
         #pragma omp parallel for if(use_omp) schedule(static, 1)
 #endif
         for (ptrdiff_t j = 0; j < n; ++j) {
@@ -185,7 +185,7 @@ static void yhpr2_core(
      * mirrors yhpr2_contig's internal use_omp so a would-thread run is never
      * sent down the serial path. */
 #ifdef _OPENMP
-    const bool would_thread = (n >= YHPR2_OMP_MIN && blas_omp_max_threads() > 1);
+    const bool would_thread = (n >= YHPR2_OMP_MIN && blas_omp_should_thread());
 #else
     const bool would_thread = false;
 #endif

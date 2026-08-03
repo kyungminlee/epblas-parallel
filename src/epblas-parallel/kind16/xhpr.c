@@ -38,7 +38,7 @@ void xhpr_core(
     if (incx == 1) {
         if (UPLO == 'U') {
 #ifdef _OPENMP
-            const bool use_omp = (n >= XHPR_OMP_MIN && blas_omp_max_threads() > 1);
+            const bool use_omp = (n >= XHPR_OMP_MIN && blas_omp_should_thread());
             #pragma omp parallel for if(use_omp) schedule(static, 1)
 #endif
             for (ptrdiff_t j = 0; j < n; ++j) {
@@ -53,7 +53,7 @@ void xhpr_core(
             }
         } else {
 #ifdef _OPENMP
-            const bool use_omp = (n >= XHPR_OMP_MIN && blas_omp_max_threads() > 1);
+            const bool use_omp = (n >= XHPR_OMP_MIN && blas_omp_should_thread());
             #pragma omp parallel for if(use_omp) schedule(static, 1)
 #endif
             for (ptrdiff_t j = 0; j < n; ++j) {

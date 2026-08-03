@@ -62,7 +62,7 @@ static void wgerc_contig_simd(std::ptrdiff_t m, std::ptrdiff_t n, TC alpha, TC *
             x_rh[i] = 0.0; x_rl[i] = 0.0; x_ih[i] = 0.0; x_il[i] = 0.0;
         }
 #ifdef _OPENMP
-        const bool use_omp = (n >= WGERC_OMP_MIN && blas_omp_available());
+        const bool use_omp = (n >= WGERC_OMP_MIN && blas_omp_should_thread());
         #pragma omp parallel for if(use_omp) schedule(static)
 #endif
         for (std::ptrdiff_t j = 0; j < n; ++j) {
@@ -109,7 +109,7 @@ static void wgerc_contig(std::ptrdiff_t m, std::ptrdiff_t n, TC alpha, TC *a, st
     if (mf_have_avx2_fma()) { wgerc_contig_simd(m, n, alpha, a, lda, x, y); return; }
 #endif
 #ifdef _OPENMP
-        const bool use_omp = (n >= WGERC_OMP_MIN && blas_omp_available());
+        const bool use_omp = (n >= WGERC_OMP_MIN && blas_omp_should_thread());
         #pragma omp parallel for if(use_omp) schedule(static)
 #endif
         for (std::ptrdiff_t j = 0; j < n; ++j) {

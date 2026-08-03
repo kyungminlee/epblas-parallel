@@ -31,7 +31,7 @@ static void espr_core(
     if (n == 0 || alpha == zero) return;
 
     if (incx == 1) {
-        const bool use_omp = (n >= ESPR_OMP_MIN && blas_omp_max_threads() > 1);
+        const bool use_omp = (n >= ESPR_OMP_MIN && blas_omp_should_thread());
         /* Branching on use_omp at the outer level — gcc with -fopenmp
          * still outlines the loop body into a `._omp_fn.0` function
          * even with `if(use_omp)` clause on the pragma, and the runtime

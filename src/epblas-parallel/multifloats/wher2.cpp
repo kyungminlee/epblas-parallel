@@ -89,7 +89,7 @@ static void wher2_core(
     }
 
 #ifdef _OPENMP
-    const bool use_omp = (n >= WHER2_OMP_MIN && blas_omp_available());
+    const bool use_omp = (n >= WHER2_OMP_MIN && blas_omp_should_thread());
 #endif
     if (UPLO == 'L') {
 #ifdef _OPENMP

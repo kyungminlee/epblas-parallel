@@ -57,7 +57,7 @@ static void yhpr_core(
          * per-column); serial runs an un-outlined loop with a RUNNING kk
          * (kk += j+1 / kk += n-j). Bit-identical (running kk == the closed form). */
 #ifdef _OPENMP
-        const bool use_omp = (n >= YHPR_OMP_MIN && blas_omp_max_threads() > 1);
+        const bool use_omp = (n >= YHPR_OMP_MIN && blas_omp_should_thread());
 #else
         const bool use_omp = false;
 #endif

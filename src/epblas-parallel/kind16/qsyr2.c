@@ -50,7 +50,7 @@ static void qsyr2_contig(char UPLO, ptrdiff_t n, TR alpha,
     const TR zero = 0.0Q;
     const bool prodfirst = (n < QSYR2_PRODFIRST_MAX);  /* see QSYR2_PRODFIRST_MAX */
 #ifdef _OPENMP
-    const bool use_omp = (n >= QSYR2_OMP_MIN && blas_omp_max_threads() > 1);
+    const bool use_omp = (n >= QSYR2_OMP_MIN && blas_omp_should_thread());
     #pragma omp parallel for if(use_omp) schedule(static, 1)
 #endif
     for (ptrdiff_t j = 0; j < n; ++j) {
@@ -95,7 +95,7 @@ void qsyr2_core(
      * run only adds overhead — so serial falls through to the direct in-place
      * loop (mirrors the kind10 yher2 gate).  See project_l2_strided_gather. */
 #ifdef _OPENMP
-    const bool would_thread = (n >= QSYR2_OMP_MIN && blas_omp_max_threads() > 1);
+    const bool would_thread = (n >= QSYR2_OMP_MIN && blas_omp_should_thread());
 #else
     const bool would_thread = false;
 #endif

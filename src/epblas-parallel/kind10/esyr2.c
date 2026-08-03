@@ -34,7 +34,7 @@ static void esyr2_core(
     if (n == 0 || alpha == zero) return;
 
     if (incx == 1 && incy == 1) {
-        const bool use_omp = (n >= ESYR2_OMP_MIN && blas_omp_max_threads() > 1);
+        const bool use_omp = (n >= ESYR2_OMP_MIN && blas_omp_should_thread());
         /* Branch on use_omp at C source level — `#pragma omp parallel for
          * if(use_omp)` outlines unconditionally; at OMP=1 the GOMP_parallel
          * + omp_get_* overhead is a visible fraction of the per-call cost

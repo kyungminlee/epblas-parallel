@@ -61,7 +61,7 @@ static void xhpr2_contig(char UPLO, ptrdiff_t n, TC alpha,
     {
         if (UPLO == 'U') {
 #ifdef _OPENMP
-            const bool use_omp = (n >= XHPR2_OMP_MIN && blas_omp_max_threads() > 1);
+            const bool use_omp = (n >= XHPR2_OMP_MIN && blas_omp_should_thread());
             #pragma omp parallel for if(use_omp) schedule(static, 1)
 #endif
             for (ptrdiff_t j = 0; j < n; ++j) {
@@ -77,7 +77,7 @@ static void xhpr2_contig(char UPLO, ptrdiff_t n, TC alpha,
             }
         } else {
 #ifdef _OPENMP
-            const bool use_omp = (n >= XHPR2_OMP_MIN && blas_omp_max_threads() > 1);
+            const bool use_omp = (n >= XHPR2_OMP_MIN && blas_omp_should_thread());
             #pragma omp parallel for if(use_omp) schedule(static, 1)
 #endif
             for (ptrdiff_t j = 0; j < n; ++j) {
@@ -121,7 +121,7 @@ void xhpr2_core(
          * direct in-place loop (mirrors the kind10 yhpr2 / kind16 qspr2
          * gates).  See project_l2_strided_gather. */
 #ifdef _OPENMP
-        const bool would_thread = (n >= XHPR2_OMP_MIN && blas_omp_max_threads() > 1);
+        const bool would_thread = (n >= XHPR2_OMP_MIN && blas_omp_should_thread());
 #else
         const bool would_thread = false;
 #endif

@@ -106,7 +106,7 @@ static void espr2_core(
          * Running base pointer (c += j+1 / base += n-j) also drops the per-column
          * j*(j+1)/2 packed-offset recompute. Bit-exact (same op order as helper). */
 #ifdef _OPENMP
-        const bool use_omp = (n >= ESPR2_OMP_MIN && blas_omp_max_threads() > 1);
+        const bool use_omp = (n >= ESPR2_OMP_MIN && blas_omp_should_thread());
 #else
         const bool use_omp = false;
 #endif
