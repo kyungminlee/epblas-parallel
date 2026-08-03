@@ -7,6 +7,8 @@ semantics (minor = feature, patch = fix).
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-08-03
+
 ### Added
 - `example/openblas/`, a standalone `LANGUAGES C` consumer of
   `epblas-openblas`, wired into the CI install-and-consume step beside the
@@ -28,6 +30,46 @@ semantics (minor = feature, patch = fix).
   bump. `example/fortran/` and `example/cxx/` keep their bare
   `find_package()`; what those two exist to pin is their `project()` language
   set, and this way both forms of the call stay covered.
+
+### Changed
+- `mgemm_` and `wgemm_` thread over the M axis with a team-balanced MC cap
+  instead of the old jc-axis loop, which offered only `ceil(N/256)` work
+  units and left threads idle at practical sizes. The serial delegate is
+  unchanged and bit-identical; the parallel path packs the shared B panels
+  cooperatively from one persistent arena and keeps per-worker A arenas.
+  6-thread speedup at N=512 rises from 1.9x to 6.8x (`wgemm_`), with the
+  same shape for `mgemm_`; verified thread-count independent by a 672-case
+  bit-identity probe across 1-12 threads.
+- Threading rebalance across the Level-3 families, implementing the audit
+  items with the largest measured wins: `blas_omp_panel_width` sizes panels
+  from the number of full parallel rounds so no round ends ragged with idle
+  threads; the m/w rank-2k and herk/her2k drivers cap their column panels
+  the way the syrk twins already did (small sizes were near-serial before,
+  up to 7.9x wall gain at 6 threads); the triangular row splits in the
+  kind16 x* and kind10 e* rank-k families are area-balanced, lifting
+  6-thread speedup from ~3x to 5.3-6.1x (x*) and 3.7-3.8x (e*); the eight
+  O(j)-cost beta quick-path loops schedule round-robin; and the threaded
+  `ygemm` TT path reuses a grow-only 4 MB per-thread pack arena instead of
+  allocating a k x n transpose buffer every call (128 MB at N=K=2048).
+  Single-thread results are bit-identical throughout; only the panel-width
+  changes move 6-thread results, at the rounding level (normwise within a
+  few ulps of the working precision, quantified per checkpoint).
+
+### Fixed
+- 70 Level-2 files partitioned work by the *requested* OpenMP team size but
+  executed by thread id, so a short-delivered team (`OMP_DYNAMIC`,
+  `OMP_THREAD_LIMIT`, nested regions, pool pressure) silently zeroed the
+  slices whose ids never arrived. They now workshare over the slice index
+  with `omp for`, which executes every iteration regardless of the
+  delivered team; slice boundaries and reduce order are unchanged, so the
+  previously-correct path is bit-identical. 450 short-team fuzz variants
+  (`LABELS shortteam`) and a region-scoped lint in `check_int_boundary.py`
+  keep the class from shipping again.
+- 39 threading gates across 24 Level-2 files opened `#pragma omp parallel`
+  behind a bare availability check and would fork nested teams when called
+  from inside a caller's parallel region. They now gate on
+  `blas_omp_should_thread()`, which is exactly the old predicate outside a
+  parallel region.
 
 ## [0.16.1] - 2026-08-02
 
