@@ -140,6 +140,7 @@ jobs:
           ARCHIVE="epblas-parallel-${{ matrix.compiler.name }}-linux-x86_64"
           tar czf ${{ github.workspace }}/${ARCHIVE}.tar.gz \
             --exclude='./include/multifloats' \
+            --exclude='./include/multifloats.h' \
             --exclude='./lib/libmultifloats-lto-*.a' \
             --exclude='./lib/cmake/multifloats' \
             --exclude='./share/doc/multifloats' \
