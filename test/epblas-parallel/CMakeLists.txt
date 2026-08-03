@@ -179,4 +179,29 @@ if(EPBLAS_PARALLEL_PYTHON3)
     set_tests_properties(epblas_parallel_int_boundary_guard PROPERTIES
         TIMEOUT 60
         LABELS "lint")
+
+    # Symbol-level lint: every Fortran entry point ships as an LP64/ILP64 pair.
+    # EPBLAS_FACADE_PAIR emits `name_` and `name_64_` from one definition, so
+    # the two are identical by construction — but nothing forces a new routine
+    # to go through the macro in the first place, and a hand-written or
+    # copy-pasted `name_` leaves the ILP64 half missing until an ILP64 consumer
+    # fails to link. This reads the built archives with nm and fails on any
+    # unpaired trailing-underscore symbol, in either direction. Unlike the
+    # boundary guard it needs the archives, hence the $<TARGET_FILE:> args.
+    set(_ilp64_archives "")
+    foreach(_target IN LISTS EPBLAS_PARALLEL_TESTABLE_TARGETS)
+        set(_arch "${EPBLAS_PARALLEL_PREFIX_${_target}}blas_parallel")
+        if(TARGET ${_arch})
+            list(APPEND _ilp64_archives "$<TARGET_FILE:${_arch}>")
+        endif()
+    endforeach()
+    if(_ilp64_archives)
+        add_test(NAME epblas_parallel_ilp64_pair_guard
+            COMMAND ${EPBLAS_PARALLEL_PYTHON3}
+                    ${CMAKE_SOURCE_DIR}/test/check_ilp64_pairs.py
+                    ${_ilp64_archives})
+        set_tests_properties(epblas_parallel_ilp64_pair_guard PROPERTIES
+            TIMEOUT 60
+            LABELS "lint")
+    endif()
 endif()
