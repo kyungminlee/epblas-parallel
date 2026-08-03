@@ -67,6 +67,7 @@ static inline RT MKR(double d) { RT x; x.v[0] = d; x.v[1] = 0.0; return x; }
 static inline CT MKC(double re, double im) { CT z; z.r = MKR(re); z.i = MKR(im); return z; }
 ''')
 
+# Precision axis; the canonical table is doc/dev/architecture.md §"Three precision targets".
 FAMILIES = {'kind10': KIND10, 'kind16': KIND16, 'multifloats': MULTIFLOATS}
 
 

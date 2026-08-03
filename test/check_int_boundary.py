@@ -35,6 +35,7 @@ import pathlib
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SRC = ROOT / "src" / "epblas-parallel"
+# Precision axis; the canonical table is doc/dev/architecture.md §"Three precision targets".
 DIRS = ["kind10", "kind16", "multifloats"]
 
 # bare `int` type token, not glued into a longer identifier (int64_t, uint, …)

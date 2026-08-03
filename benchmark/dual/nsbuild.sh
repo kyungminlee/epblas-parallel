@@ -25,6 +25,7 @@ BUILD="${BUILD:-$ROOT/build}"
 OUT="${OUT:-${NSDIR:-$ROOT/workspace/files/gap5/nsbench}}"
 mkdir -p "$OUT"
 
+# Precision axis; the canonical table is doc/dev/architecture.md §"Three precision targets".
 case "$FAM" in
   e) PARG="epblas_parallel_kind10";      OBG="epblas_openblas_kind10";      LIB=eyblas ;;
   q) PARG="epblas_parallel_kind16";      OBG="epblas_openblas_kind16";      LIB=qxblas ;;

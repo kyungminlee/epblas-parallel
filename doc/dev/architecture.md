@@ -18,16 +18,36 @@ remove that lifecycle entanglement.
 
 ## Three precision targets
 
-| Target | Dir | Scalar | Real / complex prefix | Source ext |
-|---|---|---|---|---|
-| kind10 | `src/epblas-parallel/kind10/` | 80-bit `long double` | `e` / `y` | `.c` |
-| kind16 | `src/epblas-parallel/kind16/` | `__float128` | `q` / `x` | `.c` |
-| multifloats | `src/epblas-parallel/multifloats/` | double-double | `m` / `w` | `.cpp` |
+| Target | Dir | Scalar | Real / complex prefix | Archive | Source ext |
+|---|---|---|---|---|---|
+| kind10 | `src/epblas-parallel/kind10/` | 80-bit `long double` | `e` / `y` | `eyblas` | `.c` |
+| kind16 | `src/epblas-parallel/kind16/` | `__float128` | `q` / `x` | `qxblas` | `.c` |
+| multifloats | `src/epblas-parallel/multifloats/` | double-double | `m` / `w` | `mwblas` | `.cpp` |
 
 kind16 is a faithful hand-port of kind10 (a closed type-rewrite set);
 multifloats is C++ over the double-double limb type and is the only family with
 SIMD (AVX2 SoA on the limbs). A target with no source directory is simply
 skipped at configure time.
+
+The same axis is spelled three ways — target name, two-letter archive prefix,
+single-letter family — and eplinalg uses the same two-letter names, so the
+archive column also names the baseline we consume (`find_package(eyblas)`).
+This table is the canonical statement of the mapping. Adding or renaming a
+target means touching all of:
+
+| Where | What it holds |
+|---|---|
+| `CMakeLists.txt` (`EPBLAS_PARALLEL_KNOWN_TARGETS` / `_PREFIX_*`) | the build's own registry — everything under `src/` derives from it. |
+| `test/check_int_boundary.py` (`DIRS`) | the source dirs the boundary lint sweeps. |
+| `benchmark/_perf_harness/dual.py` (`Family` / `FAMILIES`) | per-family link line and driver preamble typedefs. |
+| `benchmark/_perf_harness/core.py` (`CATALOG`) | the per-family routine name lists. |
+| `benchmark/dual/run_dual.sh`, `nsbuild.sh` (the `case "$FAM"`) | compiler, extension, link line, CMake target-group names. |
+
+Nothing but the CMake registry is derivable from the others — each of these
+carries per-family data of its own — so the list is maintained by hand rather
+than generated or lint-checked. A stale entry surfaces the first time that
+tool runs, which is why it does not need a guard the way the packaging
+templates do (see [test.md](test.md#source-lints)).
 
 ## Per-routine module layout
 

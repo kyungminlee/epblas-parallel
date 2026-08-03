@@ -44,6 +44,7 @@ MULTIFLOATS = (
     'imamax iwamax mrotg mrotm mrotmg wrotg'
 ).split()
 
+# Precision axis; the canonical table is doc/dev/architecture.md §"Three precision targets".
 CATALOG = {'kind10': KIND10, 'kind16': KIND16, 'multifloats': MULTIFLOATS}
 
 

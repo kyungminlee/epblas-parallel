@@ -34,6 +34,7 @@ CORE1="${CORE1:-2}"
 CORE4="${CORE4:-2-5}"
 mkdir -p "$OUT" "$DRV"
 
+# Precision axis; the canonical table is doc/dev/architecture.md §"Three precision targets".
 case "$FAM" in
   e) LIB=eyblas; CC=gcc; EXT=c;   LINK="-lgfortran -lm";            REF=kind10 ;;
   q) LIB=qxblas; CC=gcc; EXT=c;   LINK="-lgfortran -lquadmath -lm"; REF=kind16 ;;
