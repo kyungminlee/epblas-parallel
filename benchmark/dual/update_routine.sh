@@ -15,7 +15,9 @@
 #      Archives are REBUILT by default (anti-stale, [[feedback_stale_archive_trap]]);
 #      pass SKIP_BUILD=1 only when you know no par/ob/mig source changed.
 #   2. render_scoreboard.py regenerates doc/dev/benchmark/results.md from ALL three
-#      results_{m,e,q} dirs.
+#      results_{m,e,q} dirs. It refuses to write a doc covering fewer families
+#      than the current one, so a cleaned or wrongly-pointed NSDIR fails here
+#      rather than quietly deleting the two families you did not re-time.
 #
 # Usage:
 #   benchmark/dual/update_routine.sh <family> <routine>[,<routine>...]

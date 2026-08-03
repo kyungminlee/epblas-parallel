@@ -11,17 +11,27 @@ reduction, this regenerates correctly after re-timing a SINGLE routine — that
 routine's rows update and every other row is carried over from the last sweep.
 The one-routine cycle is benchmark/dual/update_routine.sh.
 
+That carry-over premise holds only while the other families' results dirs still
+hold their data. $NSDIR points into the gitignored workspace, so on a fresh
+clone — or after the scratch tree is cleaned — they are missing or empty, and a
+one-routine re-render would quietly rewrite a three-family scoreboard as a
+one-family one. Missing dirs are now named on stderr, and a render that
+documents FEWER families than the existing doc is refused unless --allow-shrink.
+
 Usage:
     render_scoreboard.py [out.md] [results_dir ...]
         out.md        default: doc/dev/benchmark/results.md
         results_dir   default: $NSDIR/results_{m,e,q}
                       (each dir's family is inferred from its routines' first letter)
+        --allow-shrink  permit overwriting with fewer families than the doc has
+                        (i.e. you really did mean to drop a family)
 Env: BAR (flag threshold, default 1.02 — the reps>=40 sub-2% trust floor);
      NSDIR (results tree, default workspace/files/gap5/nsbench — same
      env-with-default convention as run_dual.sh / update_routine.sh, so an
      NSDIR-overridden update re-renders from the SAME dir it timed into).
 """
 import os
+import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -122,10 +132,24 @@ def render_family(out, fam, rows):
         out.append("\n</details>\n")
 
 
+FAM_ROW = re.compile(r"^\|\s*([meq])\s*\|\s*\d+\s*\|")
+
+
+def families_in_doc(path):
+    """Families the existing scoreboard documents, from its headline table."""
+    if not path.exists():
+        return set()
+    return {m.group(1) for m in
+            (FAM_ROW.match(line) for line in path.read_text().splitlines()) if m}
+
+
 def main():
-    out_path = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "doc/dev/benchmark/results.md"
-    if len(sys.argv) > 2:
-        dirs = [Path(d) for d in sys.argv[2:]]
+    argv = [a for a in sys.argv[1:] if a != "--allow-shrink"]
+    allow_shrink = len(argv) != len(sys.argv) - 1
+
+    out_path = Path(argv[0]) if argv else ROOT / "doc/dev/benchmark/results.md"
+    if len(argv) > 1:
+        dirs = [Path(d) for d in argv[1:]]
     else:
         # Honor NSDIR like run_dual.sh / update_routine.sh (same default), so an
         # NSDIR-overridden update doesn't silently re-render from the stale
@@ -135,12 +159,33 @@ def main():
 
     fam_rows = {}
     for d in dirs:
+        # Name an empty or absent dir instead of letting it contribute nothing.
+        # An unset NSDIR after the scratch tree is cleaned looks exactly like a
+        # family that legitimately has no data.
+        if not d.is_dir():
+            print(f"warning: no such results dir: {d}", file=sys.stderr)
+            continue
         rows = build_rows(d)
-        if rows:
-            fam_rows[fam_of(rows)] = rows
+        if not rows:
+            print(f"warning: no results in: {d}", file=sys.stderr)
+            continue
+        fam_rows[fam_of(rows)] = rows
 
     if not fam_rows:
         sys.exit("no results found in: " + ", ".join(str(d) for d in dirs))
+
+    # Refuse to shrink the committed scoreboard. Re-timing one routine is meant
+    # to update that routine's rows and carry the rest over; if the other
+    # families' dirs have gone, "carry over" silently becomes "delete".
+    lost = families_in_doc(out_path) - set(fam_rows)
+    if lost and not allow_shrink:
+        sys.exit(
+            f"refusing to overwrite {out_path}: it documents "
+            f"{', '.join(sorted(lost))} but this render found only "
+            f"{', '.join(sorted(fam_rows))}.\n"
+            f"  results dirs read: {', '.join(str(d) for d in dirs)}\n"
+            f"  set NSDIR to the tree those families were timed into, "
+            f"or pass --allow-shrink to drop them on purpose.")
 
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     out = []
