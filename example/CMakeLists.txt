@@ -23,10 +23,10 @@ project(epblas-parallel-example LANGUAGES C)
 # stays buildable against any install; CI fills it from the repo's VERSION
 # file, and that is what exercises epblas-parallelConfigVersion.cmake — with
 # no version requested, find_package() never opens that file, so it could stop
-# being installed and every example here would still pass. This is the one
-# example that requests a version; ../fortran/ and ../cxx/ do not, because
-# what they are for is their language set and a version request is orthogonal
-# to it.
+# being installed and every example here would still pass. ../openblas/ does
+# the same for epblas-openblas, which ships a ConfigVersion of its own;
+# ../fortran/ and ../cxx/ keep the bare call, because what they are for is
+# their project() language set and a version request is orthogonal to it.
 #
 # A variable rather than a literal: the file is written with COMPATIBILITY
 # SameMinorVersion, so any version hardcoded here stops matching at the next
