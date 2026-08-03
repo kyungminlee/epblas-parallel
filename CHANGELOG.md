@@ -7,6 +7,20 @@ semantics (minor = feature, patch = fix).
 
 ## [Unreleased]
 
+## [0.17.1] - 2026-08-03
+
+### Removed
+- The release tarballs no longer bundle the FetchContent-built multifloats
+  package (`libmultifloats-lto-*.a`, `include/multifloats/`,
+  `lib/cmake/multifloats/`, `share/doc/multifloats/`). multifloats is an
+  external dependency with its own releases, and the LTO archives are
+  GCC-version-locked bytecode that only the exact builder toolchain can
+  consume. The whole bundle goes as one unit — shipping the CMake package
+  dir without its archives would turn `find_package(multifloats)` from the
+  Config's soft "mw unavailable" degrade into a hard import-check error.
+  Consumers of the `mw` targets install multifloats themselves and put it
+  on `CMAKE_PREFIX_PATH`.
+
 ## [0.17.0] - 2026-08-03
 
 ### Added
@@ -70,18 +84,6 @@ semantics (minor = feature, patch = fix).
   from inside a caller's parallel region. They now gate on
   `blas_omp_should_thread()`, which is exactly the old predicate outside a
   parallel region.
-
-### Removed
-- The release tarballs no longer bundle the FetchContent-built multifloats
-  package (`libmultifloats-lto-*.a`, `include/multifloats/`,
-  `lib/cmake/multifloats/`, `share/doc/multifloats/`). multifloats is an
-  external dependency with its own releases, and the LTO archives are
-  GCC-version-locked bytecode that only the exact builder toolchain can
-  consume. The whole bundle goes as one unit — shipping the CMake package
-  dir without its archives would turn `find_package(multifloats)` from the
-  Config's soft "mw unavailable" degrade into a hard import-check error.
-  Consumers of the `mw` targets install multifloats themselves and put it
-  on `CMAKE_PREFIX_PATH`.
 
 ## [0.16.1] - 2026-08-02
 
