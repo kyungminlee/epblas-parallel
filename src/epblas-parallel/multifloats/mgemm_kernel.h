@@ -53,6 +53,11 @@ void mgemm_pack_A(const mgemm_T *A, std::ptrdiff_t lda,
                   std::ptrdiff_t ic, std::ptrdiff_t pc, std::ptrdiff_t ib, std::ptrdiff_t pb, std::ptrdiff_t ta, mgemm_T *Ap);
 void mgemm_pack_B(const mgemm_T *B, std::ptrdiff_t ldb,
                   std::ptrdiff_t pc, std::ptrdiff_t jc, std::ptrdiff_t pb, std::ptrdiff_t jb, std::ptrdiff_t tb, mgemm_T *Bp);
+/* Column-range form of mgemm_pack_B: columns [j_lo, j_hi) only, each column a
+ * disjoint Bp region — for cooperative packing of a shared Bp. */
+void mgemm_pack_B_range(const mgemm_T *B, std::ptrdiff_t ldb,
+                        std::ptrdiff_t pc, std::ptrdiff_t jc, std::ptrdiff_t pb, std::ptrdiff_t jb, std::ptrdiff_t tb, mgemm_T *Bp,
+                        std::ptrdiff_t j_lo, std::ptrdiff_t j_hi);
 void mgemm_inner_kernel(std::ptrdiff_t ib, std::ptrdiff_t jb, std::ptrdiff_t pb, mgemm_T alpha,
                         const mgemm_T *Ap, const mgemm_T *Bp,
                         mgemm_T *C, std::ptrdiff_t ldc);
@@ -62,10 +67,20 @@ void mgemm_inner_kernel(std::ptrdiff_t ib, std::ptrdiff_t jb, std::ptrdiff_t pb,
  * the parallel driver can size the SoA Bp pad without pulling in the SIMD
  * headers). */
 std::ptrdiff_t mgemm_simd_pack_W(void);
+/* Row-tile height MR of the SIMD micro-kernel (compile-time MGEMM_SIMD_MR),
+ * exposed so the parallel driver's MC cap can stay MR-aligned. */
+std::ptrdiff_t mgemm_simd_MR(void);
 /* SoA pack of B (hi/lo split) + templated AVX2 micro-kernel wrapper. */
 void mgemm_pack_B_soa(const mgemm_T *B, std::ptrdiff_t ldb,
                       std::ptrdiff_t pc, std::ptrdiff_t jc, std::ptrdiff_t pb, std::ptrdiff_t jb, std::ptrdiff_t tb,
                       double *Bp_hi, double *Bp_lo);
+/* Panel-range form of mgemm_pack_B_soa: W-wide panels [panel_lo, panel_hi)
+ * only, each panel a disjoint Bp_hi/Bp_lo region — for cooperative packing of
+ * a shared SoA Bp. */
+void mgemm_pack_B_soa_range(const mgemm_T *B, std::ptrdiff_t ldb,
+                            std::ptrdiff_t pc, std::ptrdiff_t jc, std::ptrdiff_t pb, std::ptrdiff_t jb, std::ptrdiff_t tb,
+                            double *Bp_hi, double *Bp_lo,
+                            std::ptrdiff_t panel_lo, std::ptrdiff_t panel_hi);
 void mgemm_inner_kernel_simd(std::ptrdiff_t ib, std::ptrdiff_t jb, std::ptrdiff_t pb, mgemm_T alpha,
                              const mgemm_T *Ap,
                              const double *Bp_hi, const double *Bp_lo,

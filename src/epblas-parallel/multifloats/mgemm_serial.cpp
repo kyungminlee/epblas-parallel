@@ -86,12 +86,18 @@ void mgemm_pack_A(const TR * __restrict__ A, std::ptrdiff_t lda,
     }
 }
 
-void mgemm_pack_B(const TR * __restrict__ B, std::ptrdiff_t ldb,
-                  std::ptrdiff_t pc, std::ptrdiff_t jc, std::ptrdiff_t pb, std::ptrdiff_t jb,
-                  std::ptrdiff_t tb, TR * __restrict__ Bp)
+/* Column-range form: pack columns [j_lo, j_hi) of the (jc, pc) B block only.
+ * Column j owns Bp[j*pb .. (j+1)*pb) — disjoint per j — so the parallel
+ * driver can `omp for` over column slices of a SHARED Bp. The full pack is
+ * `_range(…, 0, jb)`. Same bytes to the same offsets either way. */
+void mgemm_pack_B_range(const TR * __restrict__ B, std::ptrdiff_t ldb,
+                        std::ptrdiff_t pc, std::ptrdiff_t jc, std::ptrdiff_t pb, std::ptrdiff_t jb,
+                        std::ptrdiff_t tb, TR * __restrict__ Bp,
+                        std::ptrdiff_t j_lo, std::ptrdiff_t j_hi)
 {
+    (void)jb;
     if (tb == 'N') {
-        for (std::ptrdiff_t j = 0; j < jb; ++j) {
+        for (std::ptrdiff_t j = j_lo; j < j_hi; ++j) {
             const TR *src = &B[static_cast<std::size_t>(jc + j) * ldb + pc];
             TR *dst = &Bp[static_cast<std::size_t>(j) * pb];
             for (std::ptrdiff_t p = 0; p < pb; ++p) dst[p] = src[p];
@@ -99,10 +105,17 @@ void mgemm_pack_B(const TR * __restrict__ B, std::ptrdiff_t ldb,
     } else {
         for (std::ptrdiff_t p = 0; p < pb; ++p) {
             const TR *src = &B[static_cast<std::size_t>(pc + p) * ldb + jc];
-            for (std::ptrdiff_t j = 0; j < jb; ++j)
+            for (std::ptrdiff_t j = j_lo; j < j_hi; ++j)
                 Bp[static_cast<std::size_t>(j) * pb + p] = src[j];
         }
     }
+}
+
+void mgemm_pack_B(const TR * __restrict__ B, std::ptrdiff_t ldb,
+                  std::ptrdiff_t pc, std::ptrdiff_t jc, std::ptrdiff_t pb, std::ptrdiff_t jb,
+                  std::ptrdiff_t tb, TR * __restrict__ Bp)
+{
+    mgemm_pack_B_range(B, ldb, pc, jc, pb, jb, tb, Bp, 0, jb);
 }
 
 void mgemm_inner_kernel(std::ptrdiff_t ib, std::ptrdiff_t jb, std::ptrdiff_t pb, TR alpha,
@@ -139,13 +152,17 @@ void mgemm_inner_kernel(std::ptrdiff_t ib, std::ptrdiff_t jb, std::ptrdiff_t pb,
 /* Panel width W = simd_fast::NR * MGEMM_SIMD_NR_PAN (4 / 8 / …) */
 constexpr std::ptrdiff_t simd_pack_W() { return simd_fast::NR * MGEMM_SIMD_NR_PAN; }
 
-void mgemm_pack_B_soa(const TR * __restrict__ B, std::ptrdiff_t ldb,
-                      std::ptrdiff_t pc, std::ptrdiff_t jc, std::ptrdiff_t pb, std::ptrdiff_t jb, std::ptrdiff_t tb,
-                      double * __restrict__ Bp_hi, double * __restrict__ Bp_lo)
+/* Panel-range form: pack panels [panel_lo, panel_hi) only. Panel q owns
+ * Bp_hi/Bp_lo[q*pb*W .. (q+1)*pb*W) — disjoint per panel — so the parallel
+ * driver can `omp for` over panel slices of a SHARED SoA Bp. The full pack is
+ * `_range(…, 0, ceil(jb/W))`. Same bytes to the same offsets either way. */
+void mgemm_pack_B_soa_range(const TR * __restrict__ B, std::ptrdiff_t ldb,
+                            std::ptrdiff_t pc, std::ptrdiff_t jc, std::ptrdiff_t pb, std::ptrdiff_t jb, std::ptrdiff_t tb,
+                            double * __restrict__ Bp_hi, double * __restrict__ Bp_lo,
+                            std::ptrdiff_t panel_lo, std::ptrdiff_t panel_hi)
 {
     const std::ptrdiff_t W = simd_pack_W();
-    const std::ptrdiff_t npanels = (jb + W - 1) / W;
-    for (std::ptrdiff_t panel = 0; panel < npanels; ++panel) {
+    for (std::ptrdiff_t panel = panel_lo; panel < panel_hi; ++panel) {
         const std::ptrdiff_t j0 = panel * W;
         const std::ptrdiff_t w_eff = (jb - j0 < W) ? (jb - j0) : W;
         double *dst_hi = &Bp_hi[static_cast<std::size_t>(panel) * pb * W];
@@ -177,6 +194,15 @@ void mgemm_pack_B_soa(const TR * __restrict__ B, std::ptrdiff_t ldb,
             }
         }
     }
+}
+
+void mgemm_pack_B_soa(const TR * __restrict__ B, std::ptrdiff_t ldb,
+                      std::ptrdiff_t pc, std::ptrdiff_t jc, std::ptrdiff_t pb, std::ptrdiff_t jb, std::ptrdiff_t tb,
+                      double * __restrict__ Bp_hi, double * __restrict__ Bp_lo)
+{
+    const std::ptrdiff_t W = simd_pack_W();
+    mgemm_pack_B_soa_range(B, ldb, pc, jc, pb, jb, tb, Bp_hi, Bp_lo,
+                           0, (jb + W - 1) / W);
 }
 
 std::ptrdiff_t mgemm_simd_pack_W(void) { return simd_pack_W(); }
@@ -344,6 +370,11 @@ void mgemm_inner_kernel_simd(std::ptrdiff_t ib, std::ptrdiff_t jb, std::ptrdiff_
 }
 
 #pragma GCC pop_options
+
+/* Runtime accessor for the SIMD micro-kernel's row-tile height, so the
+ * parallel driver can keep its MC cap MR-aligned without pulling in the SIMD
+ * headers (same pattern as mgemm_simd_pack_W above). */
+std::ptrdiff_t mgemm_simd_MR(void) { return MGEMM_SIMD_MR; }
 
 #endif /* MBLAS_SIMD_DD */
 
