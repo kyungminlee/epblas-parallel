@@ -36,6 +36,7 @@
 #include "../common/epblas_facade.h"
 #include <stdlib.h>
 #include <ctype.h>
+#include "../common/blas_pack_arena.h"
 #ifdef _OPENMP
 #include <omp.h>
 #include "../common/blas_omp.h"
@@ -145,22 +146,15 @@ static void egemmtr_core(char uplo, char transa, char transb,
 #endif
     {
         /* Per-thread scratch: PRIVATE Ap and Bp — no shared B, no omp single.
-         * Carved from a persistent grow-only thread-local arena (Bp|Ap in one
-         * block): a per-call aligned_alloc+free of these mmap-threshold-sized
-         * buffers trips glibc's trim heuristic and re-faults every touched
-         * page each call (see etrsm_serial.c). Each persistent team worker
-         * keeps its own arena across calls (hot-team reuse). */
+         * Carved from a persistent grow-only thread-local arena, Bp|Ap in one
+         * block; each persistent team worker keeps its own arena across calls
+         * (hot-team reuse). See blas_pack_arena.h for why it outlives the
+         * call. */
         static __thread TR *g_pack = NULL;
         static __thread size_t g_pack_cap = 0;
         const size_t bp_al = (bp_bytes + 63) & ~(size_t)63;
         const size_t need  = bp_al + ((ap_bytes + 63) & ~(size_t)63);
-        if (need > g_pack_cap) {
-            free(g_pack);
-            size_t cap = need + (need >> 1);        /* 1.5× headroom to amortize regrow */
-            cap = (cap + 63) & ~(size_t)63;
-            g_pack = aligned_alloc(64, cap);
-            g_pack_cap = g_pack ? cap : 0;
-        }
+        g_pack = blas_pack_arena_reserve(g_pack, &g_pack_cap, need);
         TR *Bp = g_pack;
         TR *Ap = g_pack ? (TR *)(void *)((char *)g_pack + bp_al) : NULL;
         const bool have_buf = (Ap && Bp);

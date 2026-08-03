@@ -43,6 +43,7 @@
 #include <stdbool.h>
 #include <stdlib.h>
 #include <ctype.h>
+#include "../common/blas_pack_arena.h"
 #ifdef _OPENMP
 #include <omp.h>
 #endif
@@ -119,23 +120,16 @@ static void xherk_core(
     /* One shared B-pack, one private A-pack per thread, all allocated BEFORE
      * the region: a thread that skipped the loop on a failed in-region alloc
      * would deadlock the others at the Bp barrier. */
-    /* Persistent grow-only thread-local pack arena (Bp | per-thread Ap slots
-     * in one block, carved on the calling thread): a per-call
-     * aligned_alloc+free of these mmap-threshold-sized buffers trips glibc's
-     * trim heuristic and re-faults every touched page each call (see
-     * etrsm_serial.c). Only the small Ap_arr pointer array stays per-call. */
+    /* Persistent grow-only thread-local pack arena: Bp | per-thread Ap slots
+     * in one block, carved on the calling thread; only the small Ap_arr
+     * pointer array stays per-call. See blas_pack_arena.h for why it outlives
+     * the call. */
     static __thread TR *g_pack = NULL;
     static __thread size_t g_pack_cap = 0;
     const size_t ap_al = (ap_bytes + 63) & ~(size_t)63;
     const size_t bp_al = (bp_bytes + 63) & ~(size_t)63;
     const size_t need  = bp_al + (size_t)nthreads * ap_al;
-    if (need > g_pack_cap) {
-        free(g_pack);
-        size_t cap = need + (need >> 1);            /* 1.5x headroom to amortize regrow */
-        cap = (cap + 63) & ~(size_t)63;
-        g_pack = aligned_alloc(64, cap);
-        g_pack_cap = g_pack ? cap : 0;
-    }
+    g_pack = blas_pack_arena_reserve(g_pack, &g_pack_cap, need);
     TR *Bp = g_pack;
     TR **Ap_arr = g_pack ? calloc((size_t)nthreads, sizeof(TR *)) : NULL;
     bool alloc_ok = (g_pack && Ap_arr);

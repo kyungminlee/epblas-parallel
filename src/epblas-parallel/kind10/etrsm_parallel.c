@@ -31,6 +31,7 @@
 #include "etri_kernel.h"    /* etri_pack_guard_{poison,check} */
 #include "egemm_kernel.h"   /* egemm_choose_blocks / egemm_beta_prepass / blas_round_up */
 #include "../common/epblas_facade.h"
+#include "../common/blas_pack_arena.h"
 
 typedef etrsm_TR TR;
 
@@ -118,11 +119,10 @@ static void etrsm_core(
     const size_t bp_bytes = (size_t)kc_eff * (size_t)blas_round_up(nc_eff, NR) * sizeof(TR);
 
     /* Per-thread Ap/Bp scratch, carved BEFORE the region from a persistent
-     * grow-only thread-local arena on the calling thread (a per-call
-     * aligned_alloc+free of these mmap-threshold-sized buffers trips glibc's
-     * trim heuristic and re-faults every touched page each call — see
-     * etrsm_serial.c). Pre-carving keeps the failure path simple and
-     * race-free; only the small pointer arrays stay per-call. */
+     * grow-only thread-local arena on the calling thread. Pre-carving keeps
+     * the failure path simple and race-free; only the small pointer arrays
+     * stay per-call. See blas_pack_arena.h for why the arena outlives the
+     * call. */
     TR **Ap_arr = calloc((size_t)nthreads, sizeof(TR *));
     TR **Bp_arr = calloc((size_t)nthreads, sizeof(TR *));
     if (!Ap_arr || !Bp_arr) { free(Ap_arr); free(Bp_arr); return; }
@@ -131,13 +131,7 @@ static void etrsm_core(
     static __thread TR *g_pack = NULL;
     static __thread size_t g_pack_cap = 0;
     const size_t need = (size_t)nthreads * (ap_al + bp_al);
-    if (need > g_pack_cap) {
-        free(g_pack);
-        size_t cap = need + (need >> 1);            /* 1.5× headroom to amortize regrow */
-        cap = (cap + 63) & ~(size_t)63;
-        g_pack = aligned_alloc(64, cap);
-        g_pack_cap = g_pack ? cap : 0;
-    }
+    g_pack = blas_pack_arena_reserve(g_pack, &g_pack_cap, need);
     if (!g_pack) { free(Ap_arr); free(Bp_arr); return; }
     for (ptrdiff_t t = 0; t < nthreads; ++t) {
         Ap_arr[t] = (TR *)(void *)((char *)g_pack + (size_t)t * (ap_al + bp_al));

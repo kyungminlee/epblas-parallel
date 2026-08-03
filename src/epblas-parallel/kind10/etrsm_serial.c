@@ -30,6 +30,7 @@
 #include "etrsm_kernel.h"
 #include "etri_kernel.h"    /* etri_gemm_kernel / etri_ncopy / etri_tcopy */
 #include "egemm_kernel.h"   /* egemm_choose_blocks / egemm_beta_prepass / blas_round_up */
+#include "../common/blas_pack_arena.h"
 
 typedef etrsm_TR TR;
 
@@ -538,31 +539,14 @@ void etrsm_serial(
     const size_t ap_bytes = (size_t)blas_round_up(mc_eff, MR) * (size_t)kc_eff * sizeof(TR);
     const size_t bp_bytes = (size_t)kc_eff * (size_t)blas_round_up(nc_eff, NR) * sizeof(TR);
 
-    /* Persistent, grow-only, thread-local pack scratch (Ap|Bp in one block).
-     *
-     * A per-call aligned_alloc+free of these 256KB–2MB buffers is NOT free:
-     * both exceed glibc's mmap threshold, and freeing them raises the arena's
-     * *trim* threshold only to ~2×block, so freeing both Ap+Bp each call trips
-     * malloc_trim → the arena is handed back to the OS and re-grown next call,
-     * re-faulting every touched page. Measured 96 minor faults/call at N=128
-     * (perf: 1.9M faults over 20k calls) vs ~0 for the openblas reference,
-     * which allocates UNBOUNDED (larger) buffers whose bigger trim threshold
-     * keeps the arena resident — a ~3% wall gap at N≤128 that is pure page-
-     * fault kernel time, not compute. Keeping one grow-only buffer per thread
-     * (never freed; released at thread/exit) sidesteps the heuristic entirely
-     * and matches what a real HPC library's per-thread memory pool does. */
+    /* Persistent grow-only thread-local pack arena: Ap|Bp in one block. See
+     * blas_pack_arena.h for why it outlives the call. */
     static __thread TR *g_pack = NULL;
     static __thread size_t g_pack_cap = 0;
     const size_t ap_al = ((ap_bytes + 63) & ~(size_t)63) + ETRI_PACK_GUARD;
     const size_t bp_al = ((bp_bytes + 63) & ~(size_t)63) + ETRI_PACK_GUARD;
     const size_t need  = ap_al + bp_al;
-    if (need > g_pack_cap) {
-        free(g_pack);
-        size_t cap = need + (need >> 1);            /* 1.5× headroom to amortize regrow */
-        cap = (cap + 63) & ~(size_t)63;
-        g_pack = aligned_alloc(64, cap);
-        g_pack_cap = g_pack ? cap : 0;
-    }
+    g_pack = blas_pack_arena_reserve(g_pack, &g_pack_cap, need);
     if (g_pack) {
         TR *Ap = g_pack;
         TR *Bp = (TR *)(void *)((char *)g_pack + ap_al);

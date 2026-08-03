@@ -64,10 +64,12 @@ disassemble the object you built** (`objdump -dl`) before blaming codegen — mo
   target's `CMakeLists.txt` — see the existing pins (`mtbsv`, `qtrmm_serial`,
   the kind10 `-falign-loops=16` group). Flags, not source, are the lever.
 - **TLS pack arenas + PIC.** The L3 packers use file-local
-  `static __thread` arenas. Under `-fPIC`/shared these move from local-exec to
-  local-dynamic TLS; a facade must never declare phantom hidden char-length
-  args near such a region (frame corruption). Do **not** add TLS-model flags
-  without measuring.
+  `static __thread` arenas, grown through
+  `src/epblas-parallel/common/blas_pack_arena.h` (which carries the measured
+  page-fault rationale for why they are never freed). Under `-fPIC`/shared
+  these move from local-exec to local-dynamic TLS; a facade must never declare
+  phantom hidden char-length args near such a region (frame corruption). Do
+  **not** add TLS-model flags without measuring.
 - **SIMD runtime dispatch (multifloats).** AVX2 paths are guarded at runtime
   (`mf_dispatch.h`). A mis-scoped compiler-attribute `pop`/`push` can leak
   `avx2,fma` into baseline functions and `#UD` on pre-AVX2 CPUs. Audit with

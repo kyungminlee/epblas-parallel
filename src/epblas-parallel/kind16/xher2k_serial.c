@@ -35,6 +35,7 @@
 #include <stdbool.h>
 #include <stdlib.h>
 #include <ctype.h>
+#include "../common/blas_pack_arena.h"
 
 typedef xher2k_TC TC;
 typedef xher2k_TR TR;
@@ -92,22 +93,14 @@ void xher2k_serial(
 
     const size_t ap_bytes = (size_t)blas_round_up(MC, MR) * (size_t)KC * 2 * sizeof(TR);
     const size_t bp_bytes = (size_t)KC * (size_t)blas_round_up(NC, NR) * 2 * sizeof(TR);
-    /* Persistent grow-only thread-local pack arena (Ap_A|Ap_B|Bp_A|Bp_B in one
-     * block): a per-call aligned_alloc+free of these mmap-threshold-sized
-     * buffers trips glibc's trim heuristic and re-faults every touched page
-     * each call — a pure page-fault tax at small N (see etrsm_serial.c). */
+    /* Persistent grow-only thread-local pack arena: Ap_A|Ap_B|Bp_A|Bp_B in
+     * one block. See blas_pack_arena.h for why it outlives the call. */
     static __thread TR *g_pack = NULL;
     static __thread size_t g_pack_cap = 0;
     const size_t ap_al = (ap_bytes + 63) & ~(size_t)63;
     const size_t bp_al = (bp_bytes + 63) & ~(size_t)63;
     const size_t need  = 2 * ap_al + 2 * bp_al;
-    if (need > g_pack_cap) {
-        free(g_pack);
-        size_t cap = need + (need >> 1);            /* 1.5× headroom to amortize regrow */
-        cap = (cap + 63) & ~(size_t)63;
-        g_pack = aligned_alloc(64, cap);
-        g_pack_cap = g_pack ? cap : 0;
-    }
+    g_pack = blas_pack_arena_reserve(g_pack, &g_pack_cap, need);
     if (g_pack) {
         TR *Ap_A = g_pack;
         TR *Ap_B = (TR *)(void *)((char *)g_pack + ap_al);

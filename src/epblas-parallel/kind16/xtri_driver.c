@@ -23,6 +23,7 @@
 #include <stddef.h>
 #include <stdbool.h>
 #include <stdlib.h>
+#include "../common/blas_pack_arena.h"
 #ifdef _OPENMP
 #include <omp.h>
 #endif
@@ -499,11 +500,9 @@ void xtrsm_packed(bool lside, bool upper, bool trans, bool conj, bool unit,
     if (nthreads < 1) nthreads = 1;
 
     /* Per-thread Ap/Bp scratch carved from a persistent grow-only
-     * thread-local arena on the calling thread: a per-call
-     * aligned_alloc+free of these mmap-threshold-sized buffers trips
-     * glibc's trim heuristic and re-faults every touched page each call
-     * (see kind10 etrsm_serial.c). Only the small pointer arrays stay
-     * per-call. */
+     * thread-local arena on the calling thread; only the small pointer
+     * arrays stay per-call. See blas_pack_arena.h for why the arena
+     * outlives the call. */
     T **Ap_arr = calloc((size_t)nthreads, sizeof(T *));
     T **Bp_arr = calloc((size_t)nthreads, sizeof(T *));
     if (!Ap_arr || !Bp_arr) { free(Ap_arr); free(Bp_arr); return; }
@@ -512,13 +511,7 @@ void xtrsm_packed(bool lside, bool upper, bool trans, bool conj, bool unit,
     static __thread T *g_pack = NULL;
     static __thread size_t g_pack_cap = 0;
     const size_t need = (size_t)nthreads * (ap_al + bp_al);
-    if (need > g_pack_cap) {
-        free(g_pack);
-        size_t cap = need + (need >> 1);            /* 1.5× headroom to amortize regrow */
-        cap = (cap + 63) & ~(size_t)63;
-        g_pack = aligned_alloc(64, cap);
-        g_pack_cap = g_pack ? cap : 0;
-    }
+    g_pack = blas_pack_arena_reserve(g_pack, &g_pack_cap, need);
     if (!g_pack) { free(Ap_arr); free(Bp_arr); return; }
     for (ptrdiff_t t = 0; t < nthreads; ++t) {
         Ap_arr[t] = (T *)(void *)((char *)g_pack + (size_t)t * (ap_al + bp_al));
