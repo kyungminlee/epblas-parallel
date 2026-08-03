@@ -39,5 +39,5 @@ pass/fail bars, and how to run it, with the full runbook and rationale in
 `benchmark/dual/`. The everyday cycle after a kernel change:
 
 ```bash
-benchmark/dual/update_routine.sh e etbsv     # re-time + refresh benchmark/results.md
+benchmark/dual/update_routine.sh e etbsv     # re-time + refresh doc/dev/benchmark/results.md
 ```

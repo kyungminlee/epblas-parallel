@@ -44,7 +44,7 @@ cmake --workflow --preset sweep            # CI-style: run_dual.sh per family vi
 ```
 
 `update_routine.sh` re-renders the committed
-[`benchmark/results.md`](benchmark/results.md) (the scoreboard); raw
+[`doc/dev/benchmark/results.md`](benchmark/results.md) (the scoreboard); raw
 data is heavy and gitignored under `workspace/files/gap5/nsbench/`. Commit the
 updated scoreboard alongside the kernel change. Everything else — REPS≥40 for
 sub-2% verdicts, one pinned sweep at a time, idle box — is in the runbook.
