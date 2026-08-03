@@ -49,6 +49,25 @@ void wgemm_choose_blocks(std::ptrdiff_t *MC, std::ptrdiff_t *KC, std::ptrdiff_t 
     *MC = g_mc; *KC = g_kc; *NC = g_nc;
 }
 
+void wgemm_beta_prepass_range(std::ptrdiff_t m, TC beta, TC *c, std::ptrdiff_t ldc,
+                              std::ptrdiff_t j0, std::ptrdiff_t j1)
+{
+    for (std::ptrdiff_t j = j0; j < j1; ++j) {
+        TC *cj = &c[static_cast<std::size_t>(j) * ldc];
+        if (ceq0(beta)) {
+            for (std::ptrdiff_t i = 0; i < m; ++i) cj[i] = zero_cdd;
+        } else if (!ceq1(beta)) {
+            for (std::ptrdiff_t i = 0; i < m; ++i) cj[i] = cmul(cj[i], beta);
+        }
+    }
+}
+
+void wgemm_beta_prepass(std::ptrdiff_t m, std::ptrdiff_t n, TC beta,
+                        TC *c, std::ptrdiff_t ldc)
+{
+    wgemm_beta_prepass_range(m, beta, c, ldc, 0, n);
+}
+
 void wgemm_pack_A(const TC * __restrict__ A, std::ptrdiff_t lda,
                   std::ptrdiff_t ic, std::ptrdiff_t pc, std::ptrdiff_t ib, std::ptrdiff_t pb,
                   std::ptrdiff_t ta, TC * __restrict__ Ap)
@@ -74,12 +93,14 @@ void wgemm_pack_A(const TC * __restrict__ A, std::ptrdiff_t lda,
     }
 }
 
-void wgemm_pack_B(const TC * __restrict__ B, std::ptrdiff_t ldb,
-                  std::ptrdiff_t pc, std::ptrdiff_t jc, std::ptrdiff_t pb, std::ptrdiff_t jb,
-                  std::ptrdiff_t tb, TC * __restrict__ Bp)
+void wgemm_pack_B_range(const TC * __restrict__ B, std::ptrdiff_t ldb,
+                        std::ptrdiff_t pc, std::ptrdiff_t jc, std::ptrdiff_t pb, std::ptrdiff_t jb,
+                        std::ptrdiff_t tb, TC * __restrict__ Bp,
+                        std::ptrdiff_t j_lo, std::ptrdiff_t j_hi)
 {
+    (void)jb;
     if (tb == 'N') {
-        for (std::ptrdiff_t j = 0; j < jb; ++j) {
+        for (std::ptrdiff_t j = j_lo; j < j_hi; ++j) {
             const TC *src = &B[static_cast<std::size_t>(jc + j) * ldb + pc];
             TC *dst = &Bp[static_cast<std::size_t>(j) * pb];
             for (std::ptrdiff_t p = 0; p < pb; ++p) dst[p] = src[p];
@@ -87,16 +108,23 @@ void wgemm_pack_B(const TC * __restrict__ B, std::ptrdiff_t ldb,
     } else if (tb == 'T') {
         for (std::ptrdiff_t p = 0; p < pb; ++p) {
             const TC *src = &B[static_cast<std::size_t>(pc + p) * ldb + jc];
-            for (std::ptrdiff_t j = 0; j < jb; ++j)
+            for (std::ptrdiff_t j = j_lo; j < j_hi; ++j)
                 Bp[static_cast<std::size_t>(j) * pb + p] = src[j];
         }
     } else {  /* 'C' */
         for (std::ptrdiff_t p = 0; p < pb; ++p) {
             const TC *src = &B[static_cast<std::size_t>(pc + p) * ldb + jc];
-            for (std::ptrdiff_t j = 0; j < jb; ++j)
+            for (std::ptrdiff_t j = j_lo; j < j_hi; ++j)
                 Bp[static_cast<std::size_t>(j) * pb + p] = cconj(src[j]);
         }
     }
+}
+
+void wgemm_pack_B(const TC * __restrict__ B, std::ptrdiff_t ldb,
+                  std::ptrdiff_t pc, std::ptrdiff_t jc, std::ptrdiff_t pb, std::ptrdiff_t jb,
+                  std::ptrdiff_t tb, TC * __restrict__ Bp)
+{
+    wgemm_pack_B_range(B, ldb, pc, jc, pb, jb, tb, Bp, 0, jb);
 }
 
 void wgemm_inner_kernel(std::ptrdiff_t ib, std::ptrdiff_t jb, std::ptrdiff_t pb, TC alpha,
@@ -133,15 +161,15 @@ void wgemm_inner_kernel(std::ptrdiff_t ib, std::ptrdiff_t jb, std::ptrdiff_t pb,
  */
 constexpr std::ptrdiff_t wsimd_pack_W() { return simd_fast::NR * WGEMM_SIMD_NR_PAN; }
 
-void wgemm_pack_B_soa_complex(const TC * __restrict__ B, std::ptrdiff_t ldb,
-                              std::ptrdiff_t pc, std::ptrdiff_t jc, std::ptrdiff_t pb, std::ptrdiff_t jb, std::ptrdiff_t tb,
-                              double * __restrict__ Bp_rh,
-                              double * __restrict__ Bp_rl,
-                              double * __restrict__ Bp_ih,
-                              double * __restrict__ Bp_il)
+void wgemm_pack_B_soa_complex_range(const TC * __restrict__ B, std::ptrdiff_t ldb,
+                                    std::ptrdiff_t pc, std::ptrdiff_t jc, std::ptrdiff_t pb, std::ptrdiff_t jb, std::ptrdiff_t tb,
+                                    double * __restrict__ Bp_rh,
+                                    double * __restrict__ Bp_rl,
+                                    double * __restrict__ Bp_ih,
+                                    double * __restrict__ Bp_il,
+                                    std::ptrdiff_t panel_lo, std::ptrdiff_t panel_hi)
 {
     const std::ptrdiff_t W = wsimd_pack_W();
-    const std::ptrdiff_t npanels = (jb + W - 1) / W;
     const bool conj = (tb == 'C');
     auto store_elem = [&](double *dst_rh, double *dst_rl,
                           double *dst_ih, double *dst_il,
@@ -164,7 +192,7 @@ void wgemm_pack_B_soa_complex(const TC * __restrict__ B, std::ptrdiff_t ldb,
         dst_ih[idx] = 0.0;
         dst_il[idx] = 0.0;
     };
-    for (std::ptrdiff_t panel = 0; panel < npanels; ++panel) {
+    for (std::ptrdiff_t panel = panel_lo; panel < panel_hi; ++panel) {
         const std::ptrdiff_t j0 = panel * W;
         const std::ptrdiff_t w_eff = (jb - j0 < W) ? (jb - j0) : W;
         double *dst_rh = &Bp_rh[static_cast<std::size_t>(panel) * pb * W];
@@ -195,7 +223,22 @@ void wgemm_pack_B_soa_complex(const TC * __restrict__ B, std::ptrdiff_t ldb,
     }
 }
 
+void wgemm_pack_B_soa_complex(const TC * __restrict__ B, std::ptrdiff_t ldb,
+                              std::ptrdiff_t pc, std::ptrdiff_t jc, std::ptrdiff_t pb, std::ptrdiff_t jb, std::ptrdiff_t tb,
+                              double * __restrict__ Bp_rh,
+                              double * __restrict__ Bp_rl,
+                              double * __restrict__ Bp_ih,
+                              double * __restrict__ Bp_il)
+{
+    const std::ptrdiff_t W = wsimd_pack_W();
+    const std::ptrdiff_t npanels = (jb + W - 1) / W;
+    wgemm_pack_B_soa_complex_range(B, ldb, pc, jc, pb, jb, tb,
+                                   Bp_rh, Bp_rl, Bp_ih, Bp_il, 0, npanels);
+}
+
 std::ptrdiff_t wgemm_simd_pack_W(void) { return wsimd_pack_W(); }
+
+std::ptrdiff_t wgemm_simd_MR(void) { return WGEMM_SIMD_MR; }
 
 /* AVX2+FMA under a possibly pre-Haswell baseline -march: the SIMD micro-kernels
  * below are compiled with the feature enabled and reached only behind
@@ -386,14 +429,7 @@ extern "C" void wgemm_serial(
 
     if (m <= 0 || n <= 0) return;
 
-    for (std::ptrdiff_t j = 0; j < n; ++j) {
-        TC *cj = &c[static_cast<std::size_t>(j) * ldc];
-        if (ceq0(beta)) {
-            for (std::ptrdiff_t i = 0; i < m; ++i) cj[i] = zero_cdd;
-        } else if (!ceq1(beta)) {
-            for (std::ptrdiff_t i = 0; i < m; ++i) cj[i] = cmul(cj[i], beta);
-        }
-    }
+    wgemm_beta_prepass(m, n, beta, c, ldc);
     if (ceq0(alpha) || k == 0) return;
 
     std::ptrdiff_t MC, KC, NC;
