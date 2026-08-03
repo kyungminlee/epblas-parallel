@@ -45,6 +45,11 @@ jobs:
         # Flang need targeted fixes for the OpenMP C runtime + the
         # C99 `_Complex long double` intrinsics the overlay kernels
         # use before they can be promoted. Tracked as a follow-up.
+        #
+        # 12 and 15 specifically because those are the two gfortran tags
+        # eplinalg ships a baseline for, which is what the test slot needs —
+        # see the matrix rationale in cmake/FetchEplinalgBaseline.cmake, where
+        # this pair is decided. Same rows in ci.yml.
         compiler:
           - { name: gfortran-12, fc: gfortran-12, cc: gcc-12, cxx: g++-12, pkg: gcc-12 g++-12 gfortran-12 }
           - { name: gfortran-15, fc: gfortran-15, cc: gcc-15, cxx: g++-15, pkg: gcc-15 g++-15 gfortran-15 }

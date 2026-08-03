@@ -12,8 +12,12 @@
 | `gfortran-15` / `g++-15` | perf harness only — the multifloats `mig` leg. |
 
 The pinned production compiler is **gcc/gfortran-15**; CI also exercises -12.
-See [debugging.md](debugging.md) for why the *build* compiler matters when
-chasing codegen.
+Those two and no others because eplinalg ships a baseline for exactly
+`gfortran-12` and `gfortran-15`, and a test build with no baseline has nothing
+to A/B against — the rationale lives in `cmake/FetchEplinalgBaseline.cmake`,
+which is where the pair is decided. A production build (`-DBUILD_TESTING=OFF`)
+needs no baseline and is unconstrained. See [debugging.md](debugging.md) for
+why the *build* compiler matters when chasing codegen.
 
 ## Options
 

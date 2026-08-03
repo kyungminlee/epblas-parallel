@@ -9,10 +9,17 @@
 # below resolve. Downloads are cached in _deps/eplinalg-dl and extraction is
 # idempotent, so reconfigures don't re-fetch.
 #
-# The baseline packages key their CMake Targets file on the EXACT consumer
-# compiler tag (gfortran-<major>); releases ship gfortran-12 and gfortran-15,
-# so the consuming build must use one of those Fortran compilers. A 16/unknown
-# compiler simply skips the fetch and falls back to CMAKE_PREFIX_PATH.
+# CANONICAL STATEMENT of the supported-compiler matrix, and the reason for it:
+# the baseline packages key their CMake Targets file on the EXACT consumer
+# compiler tag (gfortran-<major>), and eplinalg's releases ship exactly
+# gfortran-12 and gfortran-15. That is what fixes the matrix — the CI and
+# release workflows test 12 and 15 because those are the two a test build can
+# resolve a baseline for, not as an independent policy. A 16/unknown compiler
+# simply skips the fetch and falls back to CMAKE_PREFIX_PATH (production builds
+# need no baseline at all and are unconstrained). Everywhere else that names
+# the pair — the two workflow matrices, doc/dev/configure.md,
+# doc/dev/release.md — restates this; when eplinalg's release matrix moves,
+# this comment moves first and the rest follow it.
 #
 # Knobs:
 #   EPBLAS_PARALLEL_FETCH_BASELINE   ON  — fetch release baselines into the build
