@@ -151,9 +151,13 @@ extern "C" void wgbmv_(const char *TRANS, const int *M, const int *N,
         if (range_n && y_priv_all && (!trans || incx == 1 || xbuf)) {
             int num_cpu = gbmv_partition(n, nthreads, range_n);
             (void)num_cpu;
-            #pragma omp parallel num_threads(nthreads)
+            /* Worksharing over the slice index, not tid-indexing: num_threads() is a
+             * request, and an omp-for still runs every slice when the delivered team
+             * is short (OMP_DYNAMIC, OMP_THREAD_LIMIT, nested region). Same slices,
+             * same slots, same order: bit-identical to the full-team result. */
+            #pragma omp parallel for schedule(static, 1) num_threads(nthreads)
+            for (int tid = 0; tid < nthreads; ++tid)
             {
-                int tid = omp_get_thread_num();
                 C *y_priv = &y_priv_all[(size_t)tid * (size_t)leny];
                 ptrdiff_t j_lo = range_n[tid];
                 ptrdiff_t j_hi = range_n[tid + 1];

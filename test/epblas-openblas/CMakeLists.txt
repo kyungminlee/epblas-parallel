@@ -94,6 +94,15 @@ foreach(_target IN LISTS EPBLAS_PARALLEL_TESTABLE_TARGETS)
             set_tests_properties(epblas_openblas_${_name} PROPERTIES
                 ENVIRONMENT "BLAS_FUZZ_CASES=200"
                 LABELS "fuzz;epblas-openblas-fuzz")
+            # Short-team variant — see the matching block in
+            # test/epblas-parallel/CMakeLists.txt for the rationale
+            # (max_threads=6, delivered team=1: the widest request/delivery
+            # gap; tid-indexed partitions fail loudly, worksharing ones are
+            # bit-identical).
+            add_test(NAME epblas_openblas_${_name}_shortteam COMMAND ep_${_name})
+            set_tests_properties(epblas_openblas_${_name}_shortteam PROPERTIES
+                ENVIRONMENT "BLAS_FUZZ_CASES=50;OMP_NUM_THREADS=6;OMP_THREAD_LIMIT=1"
+                LABELS "fuzz;shortteam;epblas-openblas-fuzz")
         endforeach()
     endif()
 

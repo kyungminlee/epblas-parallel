@@ -208,9 +208,13 @@ extern "C" void msbmv_(const char *UPLO, const int *N, const int *K, const T *AL
             if (n < 2 * k) partition_sbmv_diag(upper, n, nthreads, range_m);
             else           partition_sbmv_even(n, nthreads, range_m);
 
-            #pragma omp parallel num_threads(nthreads)
+            /* Worksharing over the slice index, not tid-indexing: num_threads() is a
+             * request, and an omp-for still runs every slice when the delivered team
+             * is short (OMP_DYNAMIC, OMP_THREAD_LIMIT, nested region). Same slices,
+             * same slots, same order: bit-identical to the full-team result. */
+            #pragma omp parallel for schedule(static, 1) num_threads(nthreads)
+            for (int tid = 0; tid < nthreads; ++tid)
             {
-                int tid = omp_get_thread_num();
                 T *yp = &y_priv_all[(size_t)tid * (size_t)n];
                 ptrdiff_t n_from = range_m[tid];
                 ptrdiff_t n_to   = range_m[tid + 1];

@@ -91,6 +91,20 @@ foreach(_target IN LISTS EPBLAS_PARALLEL_TESTABLE_TARGETS)
             set_tests_properties(epblas_parallel_${_name} PROPERTIES
                 ENVIRONMENT "BLAS_FUZZ_CASES=200"
                 LABELS "fuzz")
+            # Short-team variant: OMP_THREAD_LIMIT=1 makes every parallel
+            # region run on ONE thread while omp_get_max_threads() still
+            # reports OMP_NUM_THREADS=6 — the widest possible gap between
+            # the requested and the delivered team. A partition sized by
+            # max_threads but executed by tid-indexing computes only slice 0
+            # here and fails loudly; worksharing (and delivered-team-sized)
+            # partitions stay bit-identical. This is the configuration the
+            # suite never ran, and the short-team defect shipped through
+            # (workspace task 11). Fewer cases: any threaded case trips the
+            # structural failure, so 50 is plenty.
+            add_test(NAME epblas_parallel_${_name}_shortteam COMMAND ${_name})
+            set_tests_properties(epblas_parallel_${_name}_shortteam PROPERTIES
+                ENVIRONMENT "BLAS_FUZZ_CASES=50;OMP_NUM_THREADS=6;OMP_THREAD_LIMIT=1"
+                LABELS "fuzz;shortteam")
         endforeach()
     endif()
 

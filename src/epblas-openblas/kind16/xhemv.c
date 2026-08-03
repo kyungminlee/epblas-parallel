@@ -102,9 +102,13 @@ void xhemv_(const char *UPLO, const int *N, const C *ALPHA,
             if (num_cpu > 1) {
                 C *buf = (C *)calloc((size_t)num_cpu * (size_t)n, sizeof(C));
                 if (buf) {
-                    #pragma omp parallel num_threads(num_cpu)
+                    /* Worksharing over the slice index, not tid-indexing: num_threads() is a
+                     * request, and an omp-for still runs every slice when the delivered team
+                     * is short (OMP_DYNAMIC, OMP_THREAD_LIMIT, nested region). Same slices,
+                     * same slots, same order: bit-identical to the full-team result. */
+                    #pragma omp parallel for schedule(static, 1) num_threads(num_cpu)
+                    for (int t = 0; t < num_cpu; ++t)
                     {
-                        int t = omp_get_thread_num();
                         ptrdiff_t m_from = range[t];
                         ptrdiff_t m_to   = range[t + 1];
                         C *slot = buf + (size_t)t * (size_t)n;

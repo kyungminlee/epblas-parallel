@@ -17,7 +17,8 @@ declarations. This guard strips comments and string/char literals, then flags an
 remaining bare `int` token. Run standalone or via ctest
 (epblas_parallel_int_boundary_guard). Exit 0 = clean, 1 = violation.
 
-Two checks, because the first one alone had a blind spot. A call site that wrote
+Three checks, because each earlier one alone had a blind spot. A call site that
+wrote
 
     ptrdiff_t tid = omp_get_thread_num();
 
@@ -28,6 +29,20 @@ carried a real defect with it — dividing a range by blas_omp_max_threads() (th
 team you asked for) while indexing by omp_get_thread_num() (the team you got)
 leaves the tail uncomputed whenever the two differ. So the second check bans the
 raw omp_get_*() queries outside common/blas_omp.h and names the wrapper to use.
+
+The second check enforces the spelling, not the semantics: a site that calls the
+*wrapper* blas_omp_thread_num() inside a `#pragma omp parallel num_threads(k)`
+region still partitions by the requested team while indexing by the delivered
+one — num_threads() is a request, and short teams (OMP_DYNAMIC, OMP_THREAD_LIMIT,
+nested regions) silently leave slices uncomputed. That shape shipped in 4 overlay
+files and 66 reference-tree files after the second check landed. So the third
+check is semantic and region-scoped: any bare `#pragma omp parallel` region whose
+body reads the thread id (raw or wrapper spelling) must either use a worksharing
+`#pragma omp for` (every iteration executes regardless of team size) or read the
+delivered team size (num_threads, raw or wrapper) so the partition can match the
+team it actually got. It scans BOTH src/epblas-parallel/ and src/epblas-openblas/
+— the reference tree keeps raw omp spellings by design, so checks 1–2 do not
+apply there, but the short-team defect class does.
 """
 import re
 import sys
@@ -49,6 +64,74 @@ OMP_WRAPPER = {
     "num_threads": "blas_omp_num_threads()",
     "thread_num": "blas_omp_thread_num()",
 }
+
+# --- check 3: short-team partition semantics (both source trees) ------------
+
+SHORTTEAM_ROOTS = ["epblas-parallel", "epblas-openblas"]
+
+# A bare parallel region: `#pragma omp parallel` NOT immediately followed by a
+# worksharing kind (`parallel for` carries its own guarantee — the loop runs
+# every iteration no matter how many threads the runtime delivers).
+BARE_PARALLEL = re.compile(r"#pragma\s+omp\s+parallel(?!\s+for\b)")
+# Thread-id read, raw or wrapper spelling.
+THREAD_ID = re.compile(r"(?<![A-Za-z0-9_])(?:omp_get|blas_omp)_thread_num\s*\(")
+# Delivered-team read, raw or wrapper spelling. Note this cannot confuse the
+# `num_threads(k)` pragma clause: the clause has no omp_get/blas_omp prefix,
+# and we only scan the region BODY (after the opening brace) anyway.
+DELIVERED = re.compile(r"(?<![A-Za-z0-9_])(?:omp_get|blas_omp)_num_threads\s*\(")
+# Worksharing inside the region body.
+WORKSHARE_FOR = re.compile(r"#pragma\s+omp\s+(?:parallel\s+)?for\b")
+
+
+def region_body(code: str, start: int):
+    """Return (body, end) for the parallel region whose directive ends at
+    `start`: skip the rest of the pragma line(s) (honouring `\\` continuations),
+    then either brace-match a compound statement or take a single statement up
+    to `;`. Works on noise-stripped text."""
+    i = start
+    n = len(code)
+    # Consume to end of the directive, following backslash continuations.
+    while i < n:
+        j = code.find("\n", i)
+        j = n if j == -1 else j
+        if code[i:j].rstrip().endswith("\\"):
+            i = j + 1
+        else:
+            i = j
+            break
+    # Skip whitespace AND preprocessor lines to the region's first token —
+    # the sources bracket the pragma in `#ifdef _OPENMP` / `#endif`, so an
+    # `#endif` routinely sits between the directive and the `{`.
+    while True:
+        while i < n and code[i] in " \t\n\r":
+            i += 1
+        if i < n and code[i] == "#":
+            j = code.find("\n", i)
+            j = n if j == -1 else j
+            while code[i:j].rstrip().endswith("\\") and j < n:
+                i2 = j + 1
+                j = code.find("\n", i2)
+                j = n if j == -1 else j
+            i = j
+        else:
+            break
+    if i >= n:
+        return "", n
+    if code[i] != "{":
+        j = code.find(";", i)
+        j = n if j == -1 else j + 1
+        return code[i:j], j
+    depth = 0
+    j = i
+    while j < n:
+        if code[j] == "{":
+            depth += 1
+        elif code[j] == "}":
+            depth -= 1
+            if depth == 0:
+                return code[i + 1:j], j + 1
+        j += 1
+    return code[i + 1:], n
 
 
 def strip_noise(text: str) -> str:
@@ -83,6 +166,34 @@ def strip_noise(text: str) -> str:
             out.append(c)
             i += 1
     return "".join(out)
+
+
+def check_shortteam(src_root: pathlib.Path, repo_root: pathlib.Path) -> bool:
+    """Check 3. Returns True if any bare-parallel region indexes by thread id
+    without worksharing and without reading the delivered team size."""
+    bad = False
+    for tree in SHORTTEAM_ROOTS:
+        for f in sorted((src_root / tree).rglob("*")):
+            if f.suffix not in (".c", ".cpp", ".h", ".hpp"):
+                continue
+            rel = f.relative_to(repo_root)
+            code = strip_noise(f.read_text())
+            pos = 0
+            while True:
+                m = BARE_PARALLEL.search(code, pos)
+                if m is None:
+                    break
+                body, pos = region_body(code, m.end())
+                if (THREAD_ID.search(body)
+                        and not WORKSHARE_FOR.search(body)
+                        and not DELIVERED.search(body)):
+                    bad = True
+                    lineno = code.count("\n", 0, m.start()) + 1
+                    print(f"VIOLATION: short-team partition hazard in {rel}:{lineno}")
+                    print("    bare `#pragma omp parallel` region indexes by the thread")
+                    print("    id but neither uses a worksharing `omp for` nor reads the")
+                    print("    delivered team size")
+    return bad
 
 
 def main() -> int:
@@ -121,10 +232,23 @@ def main() -> int:
         print("      blas_omp_thread_num(), or its tail goes uncomputed — prefer")
         print("      blas_part_bound(total, tid, blas_omp_num_threads()), which")
         print("      cannot be spelled wrongly.")
-    if bare_int or raw_omp:
+    shortteam = check_shortteam(ROOT / "src", ROOT)
+    if shortteam:
+        print()
+        print("FAIL: num_threads(k) is a request, not a promise — OMP_DYNAMIC,")
+        print("      OMP_THREAD_LIMIT, and nested regions all deliver smaller teams,")
+        print("      and a tid-indexed partition then leaves slices uncomputed.")
+        print("      Either workshare over the slice index:")
+        print("          #pragma omp parallel for schedule(static, 1) num_threads(k)")
+        print("          for (t = 0; t < k; ++t) { ... }")
+        print("      (every slice executes for any delivered team size), or size the")
+        print("      partition by the DELIVERED team read inside the region:")
+        print("          blas_omp_num_threads() / omp_get_num_threads().")
+    if bare_int or raw_omp or shortteam:
         return 1
     print("OK: no bare 'int' and no raw omp_get_*() in kind10/ kind16/ multifloats/")
-    print("    (boundary-only rule holds).")
+    print("    (boundary-only rule holds); no tid-indexed bare parallel region in")
+    print("    src/epblas-parallel/ or src/epblas-openblas/ (short-team rule holds).")
     return 0
 
 

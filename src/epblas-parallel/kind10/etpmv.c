@@ -330,13 +330,20 @@ static ptrdiff_t etpmv_omp(bool upper, bool is_t, bool nounit, ptrdiff_t n, ptrd
     }
 
     tpmv_partition(upper, n, nthreads, range_m);
-    #pragma omp parallel num_threads(nthreads)
+    /* Worksharing over the slice index — NOT a bare parallel region indexed by
+     * blas_omp_thread_num(). num_threads() is a request; when the runtime
+     * delivers a smaller team (OMP_DYNAMIC, OMP_THREAD_LIMIT, pool pressure)
+     * the omp-for still executes every slice, where tid-indexing left the
+     * absent tids' slices as calloc zeros in the writeback. Slice t keeps slot
+     * t and the same range_m boundaries, so only which thread runs a slice can
+     * vary — results stay bit-identical. See common/blas_omp.h:47. */
+    #pragma omp parallel for schedule(static, 1) num_threads(nthreads)
+    for (ptrdiff_t t = 0; t < nthreads; ++t)
     {
-        ptrdiff_t tid = blas_omp_thread_num();
-        TR *y = is_t ? buf_all : &buf_all[(size_t)tid * (size_t)n];
+        TR *y = is_t ? buf_all : &buf_all[(size_t)t * (size_t)n];
         ptrdiff_t m_from, m_to;
-        if (upper) { m_from = range_m[nthreads - tid - 1]; m_to = range_m[nthreads - tid]; }
-        else       { m_from = range_m[tid];               m_to = range_m[tid + 1]; }
+        if (upper) { m_from = range_m[nthreads - t - 1]; m_to = range_m[nthreads - t]; }
+        else       { m_from = range_m[t];               m_to = range_m[t + 1]; }
         if (m_from < m_to) {
             if (is_t) tpmv_kernel_T(upper, nounit, n, m_from, m_to, ap, xptr, y);
             else      tpmv_kernel_N(upper, nounit, n, m_from, m_to, ap, xptr, y);
