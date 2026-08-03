@@ -7,15 +7,18 @@
  *
  * Public entry is the by-value `xtrsv_core` (drives xtrsv_ / xtrsv_64_ via
  * EPBLAS_FACADE_TRMV). It routes stride-1 calls above the 2·NB threshold into
- * xtrsv_blocked_ (its own parallel region), else the unblocked Netlib serial
+ * xtrsv_blocked (its own parallel region), else the unblocked Netlib serial
  * body; the blocked dispatch is skipped inside an existing parallel region.
  *
- *   xtrsv_serial_  — pure serial unblocked Netlib body (no OpenMP). Used for
- *                    each diagonal sub-solve.
- *   xtrsv_blocked_ — LAPACK-blocked: one `#pragma omp parallel`; thread 0 does
- *                    each diagonal sub-solve, then all threads partition the
- *                    trailing xgemv (long axis) and call xgemv_core on their
- *                    slice (xgemv's own fork gated off by omp_in_parallel()).
+ *   xtrsv_serial  — pure serial unblocked Netlib body (no OpenMP). Used for
+ *                   each diagonal sub-solve.
+ *   xtrsv_blocked — LAPACK-blocked: one `#pragma omp parallel`; thread 0 does
+ *                   each diagonal sub-solve, then all threads partition the
+ *                   trailing xgemv (long axis) and call xgemv_core on their
+ *                   slice (xgemv's own fork gated off by omp_in_parallel()).
+ *
+ * Neither body is a Fortran entry point, so neither carries a trailing
+ * underscore — see the note in kind10/etrsv.c for why that mattered.
  */
 
 #include <stddef.h>
@@ -42,13 +45,13 @@ static ptrdiff_t xtrsv_blocked_nb(void) {
     return XTRSV_BLOCKED_NB_DEFAULT;
 }
 
-void xtrsv_blocked_(
+void xtrsv_blocked(
     const char *uplo, const char *trans, const char *diag,
     const ptrdiff_t *n_,
     const TC *restrict a, const ptrdiff_t *lda_,
     TC *restrict x, const ptrdiff_t *incx_);
 
-void xtrsv_serial_(
+void xtrsv_serial(
     const char *uplo, const char *trans, const char *diag,
     const ptrdiff_t *n_,
     const TC *restrict a, const ptrdiff_t *lda_,
@@ -70,15 +73,15 @@ void xtrsv_core(
     const char uplo_c = uplo, trans_c = trans, diag_c = diag;
     if (incx == 1 && n >= 2 * xtrsv_blocked_nb() && !in_par
         && blas_omp_max_threads() > 1) {
-        xtrsv_blocked_(&uplo_c, &trans_c, &diag_c, &n, a, &lda, x, &incx);
+        xtrsv_blocked(&uplo_c, &trans_c, &diag_c, &n, a, &lda, x, &incx);
         return;
     }
 
-    xtrsv_serial_(&uplo_c, &trans_c, &diag_c, &n, a, &lda, x, &incx);
+    xtrsv_serial(&uplo_c, &trans_c, &diag_c, &n, a, &lda, x, &incx);
 }
 
 /* Pure-serial unblocked Netlib body. No OpenMP. */
-void xtrsv_serial_(
+void xtrsv_serial(
     const char *uplo, const char *trans, const char *diag,
     const ptrdiff_t *n_,
     const TC *restrict a, const ptrdiff_t *lda_,
@@ -208,7 +211,7 @@ void xtrsv_serial_(
 
 /* ── Block-parallel variant: single parallel region ─────────────────
  * One `#pragma omp parallel` wraps the diagonal walk. Thread 0 calls
- * xtrsv_serial_ on each diagonal sub-block; all threads partition the trailing
+ * xtrsv_serial on each diagonal sub-block; all threads partition the trailing
  * xgemv across its long axis and call xgemv_core on their slice. Two barriers
  * per step. Inner GEMV routes through xgemv_core (its own fork gated off by
  * omp_in_parallel()) to avoid nested OMP. */
@@ -222,7 +225,7 @@ extern void xgemv_core(
     const TC *beta,
     TC *y, ptrdiff_t incy);
 
-void xtrsv_blocked_(
+void xtrsv_blocked(
     const char *uplo, const char *trans, const char *diag,
     const ptrdiff_t *n_,
     const TC *restrict a, const ptrdiff_t *lda_,
@@ -237,7 +240,7 @@ void xtrsv_blocked_(
     if (n == 0) return;
     if (incx != 1 || n < 2 * nb) {
         const ptrdiff_t n_pt = *n_, lda_pt = *lda_, incx_pt = *incx_;
-        xtrsv_serial_(uplo, trans, diag, &n_pt, a, &lda_pt, x, &incx_pt);
+        xtrsv_serial(uplo, trans, diag, &n_pt, a, &lda_pt, x, &incx_pt);
         return;
     }
 
@@ -264,7 +267,7 @@ void xtrsv_blocked_(
                 ptrdiff_t jb = (n - j < nb) ? (n - j) : nb;
                 if (tid == 0) {
                     const ptrdiff_t lda_pt = *lda_;
-                    xtrsv_serial_(uplo, trans, diag, &jb, &A_(j, j), &lda_pt,
+                    xtrsv_serial(uplo, trans, diag, &jb, &A_(j, j), &lda_pt,
                                   &x[j], &one_i);
                 }
 #ifdef _OPENMP
@@ -299,7 +302,7 @@ void xtrsv_blocked_(
                 ptrdiff_t jb = (n - j < nb) ? (n - j) : nb;
                 if (tid == 0) {
                     const ptrdiff_t lda_pt = *lda_;
-                    xtrsv_serial_(uplo, trans, diag, &jb, &A_(j, j), &lda_pt,
+                    xtrsv_serial(uplo, trans, diag, &jb, &A_(j, j), &lda_pt,
                                   &x[j], &one_i);
                 }
 #ifdef _OPENMP
@@ -336,7 +339,7 @@ void xtrsv_blocked_(
                 ptrdiff_t jb = (n - j < nb) ? (n - j) : nb;
                 if (tid == 0) {
                     const ptrdiff_t lda_pt = *lda_;
-                    xtrsv_serial_(uplo, trans, diag, &jb, &A_(j, j), &lda_pt,
+                    xtrsv_serial(uplo, trans, diag, &jb, &A_(j, j), &lda_pt,
                                   &x[j], &one_i);
                 }
 #ifdef _OPENMP
@@ -369,7 +372,7 @@ void xtrsv_blocked_(
                 ptrdiff_t jb = (n - j < nb) ? (n - j) : nb;
                 if (tid == 0) {
                     const ptrdiff_t lda_pt = *lda_;
-                    xtrsv_serial_(uplo, trans, diag, &jb, &A_(j, j), &lda_pt,
+                    xtrsv_serial(uplo, trans, diag, &jb, &A_(j, j), &lda_pt,
                                   &x[j], &one_i);
                 }
 #ifdef _OPENMP

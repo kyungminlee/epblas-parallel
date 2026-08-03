@@ -4,26 +4,28 @@
  *   Aᵀ x = b     (TRANS='T')
  *   Aᴴ x = b     (TRANS='C')
  *
- * Three public entries:
+ * One Fortran entry (ytrsv_ / ytrsv_64_, emitted by the facade around
+ * ytrsv_core) plus two internal bodies it dispatches between. See the
+ * note in etrsv.c for why the two bodies lost their trailing underscore.
  *
- *   ytrsv_         — top-level dispatch. Routes stride-1 calls above
- *                    the 2·NB threshold into ytrsv_blocked_; otherwise
- *                    falls through to the unblocked serial body.
- *                    Skips the blocked-path dispatch when already
- *                    inside an OpenMP parallel region.
+ *   ytrsv_core    — top-level dispatch. Routes stride-1 calls above
+ *                   the 2·NB threshold into ytrsv_blocked; otherwise
+ *                   falls through to the unblocked serial body.
+ *                   Skips the blocked-path dispatch when already
+ *                   inside an OpenMP parallel region.
  *
- *   ytrsv_serial_  — pure serial unblocked Netlib body. Carries the
- *                    Addendum 18 (backward LT inner) + Addendum 19
- *                    (U-T K-unroll) tuning. No OpenMP. Safe to call
- *                    from inside a parallel region.
+ *   ytrsv_serial  — pure serial unblocked Netlib body. Carries the
+ *                   Addendum 18 (backward LT inner) + Addendum 19
+ *                   (U-T K-unroll) tuning. No OpenMP. Safe to call
+ *                   from inside a parallel region.
  *
- *   ytrsv_blocked_ — LAPACK-blocked algorithm wrapped in a SINGLE
- *                    `#pragma omp parallel` region. Threads cooperate
- *                    manually: thread 0 does each diagonal sub-solve
- *                    via ytrsv_serial_, then all threads partition
- *                    the trailing ygemv across the long axis and call
- *                    ygemv_ on their slice. ygemv's OMP fork is gated
- *                    off by omp_in_parallel().
+ *   ytrsv_blocked — LAPACK-blocked algorithm wrapped in a SINGLE
+ *                   `#pragma omp parallel` region. Threads cooperate
+ *                   manually: thread 0 does each diagonal sub-solve
+ *                   via ytrsv_serial, then all threads partition
+ *                   the trailing ygemv across the long axis and call
+ *                   ygemv_ on their slice. ygemv's OMP fork is gated
+ *                   off by omp_in_parallel().
  */
 
 #include <stddef.h>
@@ -47,7 +49,7 @@ static inline TC cconj(TC z) { return ~z; }
  * C-side complex add per row). Body transcribed from gfortran/netlib's ytrsv
  * U-T loop (single t.re/t.im pair, 4 loads + 2 dups, peaks 8-deep, no operand
  * reloads). The C `_Complex` 2-chain this replaces spills operands inside
- * ytrsv_serial_'s scaffolding (x87 register-residency antipattern, trigger 7),
+ * ytrsv_serial's scaffolding (x87 register-residency antipattern, trigger 7),
  * leaving ~6% to gfortran on U-T; this matches gfortran's schedule. Verified
  * bit-close to a naive single-running sum. ai/x reinterpreted as interleaved
  * re/im. */
@@ -236,13 +238,13 @@ static ptrdiff_t ytrsv_blocked_nb(void) {
     return YTRSV_BLOCKED_NB_DEFAULT;
 }
 
-void ytrsv_blocked_(
+void ytrsv_blocked(
     const char *uplo, const char *trans, const char *diag,
     const ptrdiff_t *n_,
     const TC *restrict a, const ptrdiff_t *lda_,
     TC *restrict x, const ptrdiff_t *incx_);
 
-void ytrsv_serial_(
+void ytrsv_serial(
     const char *uplo, const char *trans, const char *diag,
     const ptrdiff_t *n_,
     const TC *restrict a, const ptrdiff_t *lda_,
@@ -297,14 +299,14 @@ void ytrsv_core(
     const char uplo_c = uplo, trans_c = trans, diag_c = diag;
     if (incx == 1 && n >= 2 * ytrsv_blocked_nb() && !in_par
         && blas_omp_max_threads() > 1) {
-        ytrsv_blocked_(&uplo_c, &trans_c, &diag_c, &n, a, &lda, x, &incx);
+        ytrsv_blocked(&uplo_c, &trans_c, &diag_c, &n, a, &lda, x, &incx);
         return;
     }
 
-    ytrsv_serial_(&uplo_c, &trans_c, &diag_c, &n, a, &lda, x, &incx);
+    ytrsv_serial(&uplo_c, &trans_c, &diag_c, &n, a, &lda, x, &incx);
 }
 
-void ytrsv_serial_(
+void ytrsv_serial(
     const char *uplo, const char *trans, const char *diag,
     const ptrdiff_t *n_,
     const TC *restrict a, const ptrdiff_t *lda_,
@@ -513,7 +515,7 @@ void ytrsv_serial_(
 
 /* ── Block-parallel variant: single parallel region ─────────────────
  *
- * Same shape as etrsv_blocked_ / qtrsv_blocked_ (Addendum 29).
+ * Same shape as etrsv_blocked / qtrsv_blocked (Addendum 29).
  * For TRANS='C', the trailing update passes "C" to ygemv (which does
  * sum_i conj(A(i,j)) * x(i)). One `#pragma omp parallel` wraps the
  * entire diagonal walk; two `#pragma omp barrier`s per step.
@@ -528,7 +530,7 @@ extern void ygemv_core(
     const TC *beta,
     TC *y, ptrdiff_t incy);
 
-void ytrsv_blocked_(
+void ytrsv_blocked(
     const char *uplo, const char *trans, const char *diag,
     const ptrdiff_t *n_,
     const TC *restrict a, const ptrdiff_t *lda_,
@@ -543,7 +545,7 @@ void ytrsv_blocked_(
     if (n == 0) return;
     if (incx != 1 || n < 2 * nb) {
         const ptrdiff_t n_pt = *n_, lda_pt = *lda_, incx_pt = *incx_;
-        ytrsv_serial_(uplo, trans, diag, &n_pt, a, &lda_pt, x, &incx_pt);
+        ytrsv_serial(uplo, trans, diag, &n_pt, a, &lda_pt, x, &incx_pt);
         return;
     }
 
@@ -571,7 +573,7 @@ void ytrsv_blocked_(
                 ptrdiff_t jb = (n - j < nb) ? (n - j) : nb;
                 if (tid == 0) {
                     const ptrdiff_t lda_pt = *lda_;
-                    ytrsv_serial_(uplo, trans, diag, &jb, &A_(j, j), &lda_pt,
+                    ytrsv_serial(uplo, trans, diag, &jb, &A_(j, j), &lda_pt,
                                   &x[j], &one_i);
                 }
 #ifdef _OPENMP
@@ -601,7 +603,7 @@ void ytrsv_blocked_(
                 ptrdiff_t jb = (n - j < nb) ? (n - j) : nb;
                 if (tid == 0) {
                     const ptrdiff_t lda_pt = *lda_;
-                    ytrsv_serial_(uplo, trans, diag, &jb, &A_(j, j), &lda_pt,
+                    ytrsv_serial(uplo, trans, diag, &jb, &A_(j, j), &lda_pt,
                                   &x[j], &one_i);
                 }
 #ifdef _OPENMP
@@ -630,7 +632,7 @@ void ytrsv_blocked_(
                 ptrdiff_t jb = (n - j < nb) ? (n - j) : nb;
                 if (tid == 0) {
                     const ptrdiff_t lda_pt = *lda_;
-                    ytrsv_serial_(uplo, trans, diag, &jb, &A_(j, j), &lda_pt,
+                    ytrsv_serial(uplo, trans, diag, &jb, &A_(j, j), &lda_pt,
                                   &x[j], &one_i);
                 }
 #ifdef _OPENMP
@@ -659,7 +661,7 @@ void ytrsv_blocked_(
                 ptrdiff_t jb = (n - j < nb) ? (n - j) : nb;
                 if (tid == 0) {
                     const ptrdiff_t lda_pt = *lda_;
-                    ytrsv_serial_(uplo, trans, diag, &jb, &A_(j, j), &lda_pt,
+                    ytrsv_serial(uplo, trans, diag, &jb, &A_(j, j), &lda_pt,
                                   &x[j], &one_i);
                 }
 #ifdef _OPENMP

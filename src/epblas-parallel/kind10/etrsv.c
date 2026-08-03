@@ -4,26 +4,35 @@
  *   Aᵀ x = b          (TRANS='T'/'C')
  * where A is N×N triangular (UPLO, DIAG). x overwrites b in-place.
  *
- * Three public entries:
+ * One Fortran entry (etrsv_ / etrsv_64_, emitted by the facade around
+ * etrsv_core) plus two internal bodies it dispatches between:
  *
- *   etrsv_         — top-level dispatch. Routes stride-1 calls above
- *                    the 2·NB threshold into etrsv_blocked_; otherwise
- *                    falls through to the unblocked Netlib serial body.
- *                    Skips the blocked-path dispatch when already
- *                    inside an OpenMP parallel region.
+ *   etrsv_core    — top-level dispatch. Routes stride-1 calls above
+ *                   the 2·NB threshold into etrsv_blocked; otherwise
+ *                   falls through to the unblocked Netlib serial body.
+ *                   Skips the blocked-path dispatch when already
+ *                   inside an OpenMP parallel region.
  *
- *   etrsv_serial_  — pure serial unblocked Netlib body. K-unroll-by-2
- *                    + backward inner walks per Addenda 18/19. No
- *                    OpenMP. Safe to call from inside a parallel
- *                    region.
+ *   etrsv_serial  — pure serial unblocked Netlib body. K-unroll-by-2
+ *                   + backward inner walks per Addenda 18/19. No
+ *                   OpenMP. Safe to call from inside a parallel
+ *                   region.
  *
- *   etrsv_blocked_ — LAPACK-blocked algorithm wrapped in a SINGLE
- *                    `#pragma omp parallel` region. Threads cooperate
- *                    manually: thread 0 does each diagonal sub-solve
- *                    via etrsv_serial_, then all threads partition
- *                    the trailing egemv across the long axis and call
- *                    egemv_ on their slice (egemv's own OMP fork is
- *                    gated off by omp_in_parallel()).
+ *   etrsv_blocked — LAPACK-blocked algorithm wrapped in a SINGLE
+ *                   `#pragma omp parallel` region. Threads cooperate
+ *                   manually: thread 0 does each diagonal sub-solve
+ *                   via etrsv_serial, then all threads partition
+ *                   the trailing egemv across the long axis and call
+ *                   egemv_ on their slice (egemv's own OMP fork is
+ *                   gated off by omp_in_parallel()).
+ *
+ * The two bodies were named etrsv_serial_ / etrsv_blocked_ until the
+ * ILP64 pair guard flagged them: a trailing underscore is this repo's
+ * mark of a Fortran-ABI entry point, and every one of those comes in an
+ * LP64/ILP64 pair. These are neither — they take ptrdiff_t by reference,
+ * so a Fortran program that reached CALL ETRSV_SERIAL(...) would pass
+ * INTEGER(4) into an 8-byte read and quietly compute garbage. They now
+ * follow the etrsv_core convention: <routine>_<role>, no underscore.
  */
 
 #include <stddef.h>
@@ -47,13 +56,13 @@ static ptrdiff_t etrsv_blocked_nb(void) {
     return ETRSV_BLOCKED_NB_DEFAULT;
 }
 
-void etrsv_blocked_(
+void etrsv_blocked(
     const char *uplo, const char *trans, const char *diag,
     const ptrdiff_t *n_,
     const TR *restrict a, const ptrdiff_t *lda_,
     TR *restrict x, const ptrdiff_t *incx_);
 
-void etrsv_serial_(
+void etrsv_serial(
     const char *uplo, const char *trans, const char *diag,
     const ptrdiff_t *n_,
     const TR *restrict a, const ptrdiff_t *lda_,
@@ -112,17 +121,17 @@ void etrsv_core(
      * blocked-parallel and wins. */
     if (incx == 1 && n >= 3 * etrsv_blocked_nb() && !in_par
         && blas_omp_max_threads() > 1) {
-        etrsv_blocked_(&uplo_c, &trans_c, &diag_c, &n, a, &lda, x, &incx);
+        etrsv_blocked(&uplo_c, &trans_c, &diag_c, &n, a, &lda, x, &incx);
         return;
     }
 
-    etrsv_serial_(&uplo_c, &trans_c, &diag_c, &n, a, &lda, x, &incx);
+    etrsv_serial(&uplo_c, &trans_c, &diag_c, &n, a, &lda, x, &incx);
 }
 
 /* Pure-serial unblocked Netlib body. No OpenMP. Inherits the
  * Addendum 18 (backward inner) + Addendum 19 (K-unroll-by-2 split
  * accumulators) tuning of the previous etrsv_. */
-void etrsv_serial_(
+void etrsv_serial(
     const char *uplo, const char *trans, const char *diag,
     const ptrdiff_t *n_,
     const TR *restrict a, const ptrdiff_t *lda_,
@@ -337,10 +346,10 @@ void etrsv_serial_(
 
 /* ── Block-parallel variant: single parallel region ─────────────────
  *
- * Mirrors qtrsv_blocked_ (Addendum 29). One `#pragma omp parallel`
+ * Mirrors qtrsv_blocked (Addendum 29). One `#pragma omp parallel`
  * wraps the entire diagonal walk:
  *
- *   - Thread 0 calls etrsv_serial_ on each diagonal sub-block.
+ *   - Thread 0 calls etrsv_serial on each diagonal sub-block.
  *   - All threads partition the trailing egemv across its long axis
  *     and call egemv_ on their slice. egemv's own OMP fork is gated
  *     off by omp_in_parallel(), so the inner gemv runs serially on
@@ -357,7 +366,7 @@ extern void egemv_core(
     const TR *beta,
     TR *y, ptrdiff_t incy);
 
-void etrsv_blocked_(
+void etrsv_blocked(
     const char *uplo, const char *trans, const char *diag,
     const ptrdiff_t *n_,
     const TR *restrict a, const ptrdiff_t *lda_,
@@ -373,7 +382,7 @@ void etrsv_blocked_(
     if (n == 0) return;
     if (incx != 1 || n < 2 * nb) {
         const ptrdiff_t n_pt = *n_, lda_pt = *lda_, incx_pt = *incx_;
-        etrsv_serial_(uplo, trans, diag, &n_pt, a, &lda_pt, x, &incx_pt);
+        etrsv_serial(uplo, trans, diag, &n_pt, a, &lda_pt, x, &incx_pt);
         return;
     }
 
@@ -399,7 +408,7 @@ void etrsv_blocked_(
                 ptrdiff_t jb = (n - j < nb) ? (n - j) : nb;
                 if (tid == 0) {
                     const ptrdiff_t lda_pt = *lda_;
-                    etrsv_serial_(uplo, trans, diag, &jb, &A_(j, j), &lda_pt,
+                    etrsv_serial(uplo, trans, diag, &jb, &A_(j, j), &lda_pt,
                                   &x[j], &one_i);
                 }
 #ifdef _OPENMP
@@ -433,7 +442,7 @@ void etrsv_blocked_(
                 ptrdiff_t jb = (n - j < nb) ? (n - j) : nb;
                 if (tid == 0) {
                     const ptrdiff_t lda_pt = *lda_;
-                    etrsv_serial_(uplo, trans, diag, &jb, &A_(j, j), &lda_pt,
+                    etrsv_serial(uplo, trans, diag, &jb, &A_(j, j), &lda_pt,
                                   &x[j], &one_i);
                 }
 #ifdef _OPENMP
@@ -466,7 +475,7 @@ void etrsv_blocked_(
                 ptrdiff_t jb = (n - j < nb) ? (n - j) : nb;
                 if (tid == 0) {
                     const ptrdiff_t lda_pt = *lda_;
-                    etrsv_serial_(uplo, trans, diag, &jb, &A_(j, j), &lda_pt,
+                    etrsv_serial(uplo, trans, diag, &jb, &A_(j, j), &lda_pt,
                                   &x[j], &one_i);
                 }
 #ifdef _OPENMP
@@ -499,7 +508,7 @@ void etrsv_blocked_(
                 ptrdiff_t jb = (n - j < nb) ? (n - j) : nb;
                 if (tid == 0) {
                     const ptrdiff_t lda_pt = *lda_;
-                    etrsv_serial_(uplo, trans, diag, &jb, &A_(j, j), &lda_pt,
+                    etrsv_serial(uplo, trans, diag, &jb, &A_(j, j), &lda_pt,
                                   &x[j], &one_i);
                 }
 #ifdef _OPENMP

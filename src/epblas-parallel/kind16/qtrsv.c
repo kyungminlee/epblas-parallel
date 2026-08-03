@@ -6,15 +6,18 @@
  *
  * Public entry is the by-value `qtrsv_core` (drives qtrsv_ / qtrsv_64_ via
  * EPBLAS_FACADE_TRMV). It routes stride-1 calls above the 2·NB threshold into
- * qtrsv_blocked_ (its own parallel region), else the unblocked Netlib serial
+ * qtrsv_blocked (its own parallel region), else the unblocked Netlib serial
  * body; the blocked dispatch is skipped inside an existing parallel region.
  *
- *   qtrsv_serial_  — pure serial unblocked Netlib body (no OpenMP). Used for
- *                    each diagonal sub-solve.
- *   qtrsv_blocked_ — LAPACK-blocked: one `#pragma omp parallel`; thread 0 does
- *                    each diagonal sub-solve, then all threads partition the
- *                    trailing qgemv (long axis) and call qgemv_core on their
- *                    slice (qgemv's own fork gated off by omp_in_parallel()).
+ *   qtrsv_serial  — pure serial unblocked Netlib body (no OpenMP). Used for
+ *                   each diagonal sub-solve.
+ *   qtrsv_blocked — LAPACK-blocked: one `#pragma omp parallel`; thread 0 does
+ *                   each diagonal sub-solve, then all threads partition the
+ *                   trailing qgemv (long axis) and call qgemv_core on their
+ *                   slice (qgemv's own fork gated off by omp_in_parallel()).
+ *
+ * Neither body is a Fortran entry point, so neither carries a trailing
+ * underscore — see the note in kind10/etrsv.c for why that mattered.
  */
 
 #include <stddef.h>
@@ -39,13 +42,13 @@ static ptrdiff_t qtrsv_blocked_nb(void) {
     return QTRSV_BLOCKED_NB_DEFAULT;
 }
 
-void qtrsv_blocked_(
+void qtrsv_blocked(
     const char *uplo, const char *trans, const char *diag,
     const ptrdiff_t *n_,
     const TR *restrict a, const ptrdiff_t *lda_,
     TR *restrict x, const ptrdiff_t *incx_);
 
-void qtrsv_serial_(
+void qtrsv_serial(
     const char *uplo, const char *trans, const char *diag,
     const ptrdiff_t *n_,
     const TR *restrict a, const ptrdiff_t *lda_,
@@ -67,15 +70,15 @@ void qtrsv_core(
     const char uplo_c = uplo, trans_c = trans, diag_c = diag;
     if (incx == 1 && n >= 2 * qtrsv_blocked_nb() && !in_par
         && blas_omp_max_threads() > 1) {
-        qtrsv_blocked_(&uplo_c, &trans_c, &diag_c, &n, a, &lda, x, &incx);
+        qtrsv_blocked(&uplo_c, &trans_c, &diag_c, &n, a, &lda, x, &incx);
         return;
     }
 
-    qtrsv_serial_(&uplo_c, &trans_c, &diag_c, &n, a, &lda, x, &incx);
+    qtrsv_serial(&uplo_c, &trans_c, &diag_c, &n, a, &lda, x, &incx);
 }
 
 /* Pure-serial unblocked Netlib body. No OpenMP. */
-void qtrsv_serial_(
+void qtrsv_serial(
     const char *uplo, const char *trans, const char *diag,
     const ptrdiff_t *n_,
     const TR *restrict a, const ptrdiff_t *lda_,
@@ -188,7 +191,7 @@ void qtrsv_serial_(
 
 /* ── Block-parallel variant: single parallel region ─────────────────
  * One `#pragma omp parallel` wraps the diagonal walk. Thread 0 calls
- * qtrsv_serial_ on each diagonal sub-block; all threads partition the trailing
+ * qtrsv_serial on each diagonal sub-block; all threads partition the trailing
  * qgemv across its long axis and call qgemv_core on their slice. Two barriers
  * per step. Inner GEMV routes through qgemv_core (its own fork gated off by
  * omp_in_parallel()) to avoid nested OMP. */
@@ -202,7 +205,7 @@ extern void qgemv_core(
     const TR *beta,
     TR *y, ptrdiff_t incy);
 
-void qtrsv_blocked_(
+void qtrsv_blocked(
     const char *uplo, const char *trans, const char *diag,
     const ptrdiff_t *n_,
     const TR *restrict a, const ptrdiff_t *lda_,
@@ -218,7 +221,7 @@ void qtrsv_blocked_(
     if (n == 0) return;
     if (incx != 1 || n < 2 * nb) {
         const ptrdiff_t n_pt = *n_, lda_pt = *lda_, incx_pt = *incx_;
-        qtrsv_serial_(uplo, trans, diag, &n_pt, a, &lda_pt, x, &incx_pt);
+        qtrsv_serial(uplo, trans, diag, &n_pt, a, &lda_pt, x, &incx_pt);
         return;
     }
 
@@ -244,7 +247,7 @@ void qtrsv_blocked_(
                 ptrdiff_t jb = (n - j < nb) ? (n - j) : nb;
                 if (tid == 0) {
                     const ptrdiff_t lda_pt = *lda_;
-                    qtrsv_serial_(uplo, trans, diag, &jb, &A_(j, j), &lda_pt,
+                    qtrsv_serial(uplo, trans, diag, &jb, &A_(j, j), &lda_pt,
                                   &x[j], &one_i);
                 }
 #ifdef _OPENMP
@@ -278,7 +281,7 @@ void qtrsv_blocked_(
                 ptrdiff_t jb = (n - j < nb) ? (n - j) : nb;
                 if (tid == 0) {
                     const ptrdiff_t lda_pt = *lda_;
-                    qtrsv_serial_(uplo, trans, diag, &jb, &A_(j, j), &lda_pt,
+                    qtrsv_serial(uplo, trans, diag, &jb, &A_(j, j), &lda_pt,
                                   &x[j], &one_i);
                 }
 #ifdef _OPENMP
@@ -311,7 +314,7 @@ void qtrsv_blocked_(
                 ptrdiff_t jb = (n - j < nb) ? (n - j) : nb;
                 if (tid == 0) {
                     const ptrdiff_t lda_pt = *lda_;
-                    qtrsv_serial_(uplo, trans, diag, &jb, &A_(j, j), &lda_pt,
+                    qtrsv_serial(uplo, trans, diag, &jb, &A_(j, j), &lda_pt,
                                   &x[j], &one_i);
                 }
 #ifdef _OPENMP
@@ -344,7 +347,7 @@ void qtrsv_blocked_(
                 ptrdiff_t jb = (n - j < nb) ? (n - j) : nb;
                 if (tid == 0) {
                     const ptrdiff_t lda_pt = *lda_;
-                    qtrsv_serial_(uplo, trans, diag, &jb, &A_(j, j), &lda_pt,
+                    qtrsv_serial(uplo, trans, diag, &jb, &A_(j, j), &lda_pt,
                                   &x[j], &one_i);
                 }
 #ifdef _OPENMP
