@@ -45,7 +45,7 @@ jobs:
 
   fuzz:
     runs-on: ubuntu-latest
-    # Fail fast on a stuck runner. A healthy job (apt + Intel MPI install +
+    # Fail fast on a stuck runner. A healthy job (apt + baseline fetch +
     # build + the whole seed rotation) lands around ~12 min; without a cap a
     # stalled ctest step spins to GitHub's 6h default before it's noticed.
     # Cap sits above the ctest step guard (below) with room for the ~5 min
@@ -70,32 +70,29 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      # Toolchain + migrated-reference provisioning (GCC, fypp, Intel MPI,
-      # oneAPI env, eplinalg reference archives with download retry) is
-      # shared verbatim with the release workflow via this composite
-      # action — edit .github/actions/setup-epblas-env/action.yml, not
-      # here. The fuzz drivers compare the overlay against the migrated
-      # netlib reference, which ships in eplinalg's intelmpi archives.
-      # The eplinalg tag defaults to the EPLINALG_BASELINE_VERSION pin in
-      # cmake/FetchEplinalgBaseline.cmake unless overridden by dispatch.
-      - name: Setup toolchain + eplinalg reference
+      # Toolchain provisioning (GCC, fypp) is shared verbatim with the
+      # release workflow via this composite action — edit
+      # .github/actions/setup-epblas-env/action.yml, not here.
+      - name: Setup toolchain
         uses: ./.github/actions/setup-epblas-env
         with:
-          compiler-name: ${{ matrix.compiler.name }}
           compiler-packages: ${{ matrix.compiler.pkg }}
-          fc: ${{ matrix.compiler.fc }}
-          cc: ${{ matrix.compiler.cc }}
-          cxx: ${{ matrix.compiler.cxx }}
-          eplinalg-tag: ${{ inputs.eplinalg_tag }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Configure
+        # The fuzz drivers compare the overlay against eplinalg's migrated
+        # netlib reference. Nothing provisions it: BUILD_TESTING=ON runs
+        # epblas_fetch_eplinalg_baseline(), which downloads the three
+        # per-precision archives into build/_deps and puts them on
+        # CMAKE_PREFIX_PATH — the same path a local build takes, so this job
+        # covers it. The tag comes from the EPLINALG_BASELINE_VERSION pin in
+        # cmake/FetchEplinalgBaseline.cmake unless dispatch overrides it here.
         run: |
           cmake -S . -B build \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_Fortran_COMPILER=${{ matrix.compiler.fc }} \
             -DCMAKE_C_COMPILER=${{ matrix.compiler.cc }} \
             -DCMAKE_CXX_COMPILER=${{ matrix.compiler.cxx }} \
+            ${{ inputs.eplinalg_tag && format('-DEPLINALG_BASELINE_VERSION={0}', inputs.eplinalg_tag) || '' }} \
             -DBUILD_TESTING=ON
 
       - name: Build

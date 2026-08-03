@@ -52,37 +52,32 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      # Toolchain + migrated-reference provisioning (GCC, fypp, and — for
-      # the test slot only — Intel MPI, oneAPI env, eplinalg reference
-      # archives with download retry) is shared verbatim with ci.yml via
-      # this composite action — edit
-      # .github/actions/setup-epblas-env/action.yml, not here. intelmpi is
-      # the canonical MPI for the migrated stack (mirrors eplinalg's own
-      # release workflow). The eplinalg tag is pinned to the release we
-      # tested against: it defaults to the EPLINALG_BASELINE_VERSION pin
-      # in cmake/FetchEplinalgBaseline.cmake — bump it there on every
-      # epblas-parallel release that ships against a newer eplinalg, so
-      # the test slot stays reproducible and the dependency surfaces in
-      # PR review.
-      - name: Setup toolchain + eplinalg reference
+      # Toolchain provisioning (GCC, fypp) is shared verbatim with ci.yml
+      # via this composite action — edit
+      # .github/actions/setup-epblas-env/action.yml, not here.
+      - name: Setup toolchain
         uses: ./.github/actions/setup-epblas-env
         with:
-          compiler-name: ${{ matrix.compiler.name }}
           compiler-packages: ${{ matrix.compiler.pkg }}
-          fc: ${{ matrix.compiler.fc }}
-          cc: ${{ matrix.compiler.cc }}
-          cxx: ${{ matrix.compiler.cxx }}
-          eplinalg-tag: ${{ inputs.eplinalg_tag }}
-          install-reference: ${{ env.IS_TEST_SLOT }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Configure
+        # BUILD_TESTING is what provisions the eplinalg migrated baseline: on
+        # the test slot it runs epblas_fetch_eplinalg_baseline(), which pulls
+        # the three per-precision archives into build/_deps. The other slots
+        # build production-only and download nothing. The eplinalg tag is
+        # pinned to the release we tested against — the
+        # EPLINALG_BASELINE_VERSION default in
+        # cmake/FetchEplinalgBaseline.cmake. Bump it there on every
+        # epblas-parallel release that ships against a newer eplinalg, so the
+        # test slot stays reproducible and the dependency surfaces in PR
+        # review; dispatch can override it below.
         run: |
           cmake -S . -B build \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_Fortran_COMPILER=${{ matrix.compiler.fc }} \
             -DCMAKE_C_COMPILER=${{ matrix.compiler.cc }} \
             -DCMAKE_CXX_COMPILER=${{ matrix.compiler.cxx }} \
+            ${{ inputs.eplinalg_tag && format('-DEPLINALG_BASELINE_VERSION={0}', inputs.eplinalg_tag) || '' }} \
             -DBUILD_TESTING=${{ env.IS_TEST_SLOT == 'true' && 'ON' || 'OFF' }} \
             -DEPBLAS_PARALLEL_MARCH=sandybridge \
             -DEPBLAS_OPENBLAS_MARCH=sandybridge \

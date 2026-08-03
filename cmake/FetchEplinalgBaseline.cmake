@@ -25,10 +25,10 @@
 option(EPBLAS_PARALLEL_FETCH_BASELINE
     "Download the eplinalg migrated baseline (eyblas/qxblas/mwblas) release \
 binaries into the build tree for the test/bench suite" ON)
-# SINGLE SOURCE OF TRUTH for the eplinalg baseline tag. Both CI workflows
-# sed-parse the default out of the next line
-# (.github/actions/setup-epblas-env/action.yml expects
-# `set(EPLINALG_BASELINE_VERSION "<tag>"` on ONE line) — do not reformat it.
+# SINGLE SOURCE OF TRUTH for the eplinalg baseline tag, for CI as well as for
+# local builds: both workflows configure with BUILD_TESTING and let this module
+# do the fetching, and their workflow_dispatch tag input is forwarded as
+# -DEPLINALG_BASELINE_VERSION. Nothing parses this file as text any more.
 # CACHE-VAR CAUTION: bumping this default does NOT update an existing build
 # dir (the old cached value sticks); reconfigure with
 # -DEPLINALG_BASELINE_VERSION=<tag> or start a fresh build dir. The version
