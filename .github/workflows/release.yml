@@ -124,10 +124,26 @@ jobs:
         run: cmake --install build
 
       - name: Package
+        # The install tree bundles the FetchContent-built multifloats
+        # package: compiler-tagged LTO archives (libmultifloats-lto-*.a is
+        # GCC-version-locked GIMPLE, useless off the exact builder
+        # toolchain) plus the headers, CMake package dir and docs that go
+        # with them. multifloats is an external dependency with its own
+        # releases, so none of it belongs in this tarball. The bundle is
+        # excluded as one unit: shipping lib/cmake/multifloats/ without its
+        # archives would turn find_package(multifloats) from the Config's
+        # soft "mw unavailable" degrade into a hard import-check error.
+        # Consumers who want the mw targets install multifloats themselves
+        # and point CMAKE_PREFIX_PATH at it.
         run: |
           cd install
           ARCHIVE="epblas-parallel-${{ matrix.compiler.name }}-linux-x86_64"
-          tar czf ${{ github.workspace }}/${ARCHIVE}.tar.gz .
+          tar czf ${{ github.workspace }}/${ARCHIVE}.tar.gz \
+            --exclude='./include/multifloats' \
+            --exclude='./lib/libmultifloats-lto-*.a' \
+            --exclude='./lib/cmake/multifloats' \
+            --exclude='./share/doc/multifloats' \
+            .
           echo "ARCHIVE=${ARCHIVE}" >> $GITHUB_ENV
 
       - name: Upload build artifact
@@ -217,6 +233,13 @@ jobs:
             | `kind10` | 80-bit extended precision (`long double` / `_Complex long double`) | `e` / `y` | `libeyblas_*.a` |
             | `kind16` | 128-bit quad precision (`__float128`) | `q` / `x` | `libqxblas_*.a` |
             | `multifloats` | Double-double (`float64x2`) | `m` / `w` | `libmwblas_*.a` |
+
+            The `mw` targets PUBLIC-link `multifloats::multifloats`,
+            which is an **external dependency** and is not bundled in
+            these archives. Install [multifloats](https://github.com/kyungminlee/multifloats)
+            separately and put it on `CMAKE_PREFIX_PATH`; without it
+            the epblas-parallel Config degrades to "mw unavailable"
+            while the ey/qx targets keep working.
 
             ### Compilers
 
