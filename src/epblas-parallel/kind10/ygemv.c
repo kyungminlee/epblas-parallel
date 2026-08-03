@@ -93,7 +93,7 @@ void ygemv_core(
              *
              * OMP path J-unrolls by 2 anyway: under parallel the
              * bottleneck is memory bandwidth (y RMW dominates), and
-             * halving y traffic outweighs the spill (Add-34 measured
+             * halving y traffic outweighs the spill (Addendum 34 measured
              * scaling 2.83x → 3.4x). */
             if (use_omp) {
 #ifdef _OPENMP

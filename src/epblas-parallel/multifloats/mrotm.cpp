@@ -2,7 +2,7 @@
  * H · (X, Y) determined by flag in dparam[0] ∈ {-2, -1, 0, +1}.
  *
  * flag is loop-invariant, so it is unswitched OUT of the element loop into three
- * flag-specific kernels (source-level unswitching). Findings rule 7 — do NOT
+ * flag-specific kernels (source-level unswitching). Rule 7 — do NOT
  * fold back to one inner loop with a per-element branch; gcc then loses the
  * unswitch and emits ~3x the stores (the prior lambda-per-element form cost
  * ~7-10% serially vs ob).

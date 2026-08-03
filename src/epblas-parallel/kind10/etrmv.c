@@ -32,9 +32,9 @@ typedef long double TR;
 /* OMP core on a CONTIGUOUS x. Shared by the incx==1 fast path and the
  * strided path (via gather/scatter), so the threading lives in one place.
  * TRANS='T' writes each x[j] once (disjoint dot → bit-exact across threads);
- * TRANS='N' uses per-thread y_priv + reduction (esymv pattern, Add-36 — matches
- * ref within tolerance, not bit-exact). Returns 1 on success, 0 if the
- * scratch alloc failed (caller falls back to serial). */
+ * TRANS='N' uses per-thread y_priv + reduction (esymv pattern, Addendum 36 —
+ * matches ref within tolerance, not bit-exact). Returns 1 on success, 0 if
+ * the scratch alloc failed (caller falls back to serial). */
 static bool etrmv_omp_contig(char UPLO, char TRANS, bool nounit,
                             ptrdiff_t n, const TR *restrict a, ptrdiff_t lda,
                             TR *restrict x, ptrdiff_t nthreads)

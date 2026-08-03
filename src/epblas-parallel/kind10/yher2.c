@@ -115,8 +115,8 @@ static inline void yher2_strided_L(ptrdiff_t mo, TC t1, TC t2, TC *restrict aj1,
  * inlined there with no per-column overhead.  The OMP path round-robins single
  * columns: schedule(static, 1) balances the triangular work (linear in (N-j)
  * for L, j for U) — Rule 49; plain schedule(static) hands thread 0 the heaviest
- * block.  Branching on use_omp at C source level (Add-16) avoids `if(use_omp)`
- * outlining the region and paying GOMP_parallel at OMP=1. */
+ * block.  Branching on use_omp at C source level (Addendum 16) avoids
+ * `if(use_omp)` outlining the region and paying GOMP_parallel at OMP=1. */
 static void yher2_contig(char UPLO, ptrdiff_t n, TC alpha,
                          const TC *restrict x, const TC *restrict y,
                          TC *restrict a, ptrdiff_t lda)

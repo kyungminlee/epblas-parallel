@@ -35,10 +35,10 @@ static inline TC cconj(TC z) { return ~z; }
 #ifdef _OPENMP
 /* OMP core on a CONTIGUOUS x. Shared by the incx==1 fast path and the strided
  * path (via gather/scatter), so the threading lives in one place. TRANS='N' uses
- * per-thread y_priv + reduction (esymv pattern, Add-36 — within tolerance, not
- * bit-exact); TRANS='T'/'C' writes a single shared y_buf (each j owns its output
- * → bit-exact). Returns 1 on success, 0 if a scratch alloc failed (caller
- * falls back to serial). */
+ * per-thread y_priv + reduction (esymv pattern, Addendum 36 — within tolerance,
+ * not bit-exact); TRANS='T'/'C' writes a single shared y_buf (each j owns its
+ * output → bit-exact). Returns 1 on success, 0 if a scratch alloc failed
+ * (caller falls back to serial). */
 static bool ytrmv_omp_contig(char UPLO, char TRANS, bool nounit,
                             ptrdiff_t n, const TC *restrict a, ptrdiff_t lda,
                             TC *restrict x, ptrdiff_t nthreads)

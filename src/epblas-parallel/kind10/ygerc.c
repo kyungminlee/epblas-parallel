@@ -37,7 +37,7 @@ static void ygerc_core(
 
     if (incx == 1 && incy == 1) {
         const bool use_omp = (n >= YGERC_OMP_MIN && blas_omp_should_thread());
-        /* C-source branch on use_omp (Add-16). */
+        /* C-source branch on use_omp (Addendum 16). */
 #define YGERC_BODY                                                           \
         for (ptrdiff_t j = 0; j < n; ++j) {                                        \
             const TC yj = cconj(y[j]);                                        \

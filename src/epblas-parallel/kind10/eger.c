@@ -59,7 +59,7 @@ static void eger_core(
 
     if (incx == 1 && incy == 1) {
         const bool use_omp = (n >= EGER_OMP_MIN && blas_omp_should_thread());
-        /* C-source branch on use_omp to dodge Add-16 outlining tax. */
+        /* C-source branch on use_omp to dodge Addendum 16 outlining tax. */
 #define EGER_BODY                                                            \
         for (ptrdiff_t j = 0; j < n; ++j) {                                  \
             const TR yj = y[j];                                               \

@@ -196,6 +196,19 @@ if(EPBLAS_PARALLEL_PYTHON3)
         TIMEOUT 60
         LABELS "lint")
 
+    # Doc lint: the kernels cite shared tuning findings by label ("Addendum 18 /
+    # Rule 21"). Those labels were unresolvable for a long time — the numbered
+    # source they pointed at never made it into the repo — so ~50 of the best
+    # `why` comments in the tree ended in a dead pointer. doc/dev/tuning.md now
+    # defines them; this checks that every citation still resolves, that no
+    # entry has been orphaned, and that the spelling stays greppable.
+    add_test(NAME epblas_parallel_doc_citation_guard
+        COMMAND ${EPBLAS_PARALLEL_PYTHON3}
+                ${CMAKE_SOURCE_DIR}/test/check_doc_citations.py)
+    set_tests_properties(epblas_parallel_doc_citation_guard PROPERTIES
+        TIMEOUT 60
+        LABELS "lint")
+
     # Symbol-level lint: every Fortran entry point ships as an LP64/ILP64 pair.
     # EPBLAS_FACADE_PAIR emits `name_` and `name_64_` from one definition, so
     # the two are identical by construction — but nothing forces a new routine

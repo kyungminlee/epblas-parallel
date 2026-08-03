@@ -44,8 +44,8 @@ static void yher_core(
 
     if (incx == 1) {
         const bool use_omp = (n >= YHER_OMP_MIN && blas_omp_should_thread());
-        /* Branch on use_omp at C source level (Add-16). schedule(static, 1)
-         * for triangular load balance (Rule 49). */
+        /* Branch on use_omp at C source level (Addendum 16).
+         * schedule(static, 1) for triangular load balance (Rule 49). */
 #define YHER_BODY                                                            \
         for (ptrdiff_t j = 0; j < n; ++j) {                                        \
             const TC xj = x[j];                                              \

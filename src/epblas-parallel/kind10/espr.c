@@ -67,7 +67,7 @@ static void espr_core(
                     }
                 }
             } else {
-                /* Inner loop uses Addendum-7 char* byte-offset shared-
+                /* Inner loop uses Addendum 7 char* byte-offset shared-
                  * index walk so gcc emits one `add` per iter (8 insns)
                  * instead of two pointer increments (9 insns). Migrated
                  * gfortran picks shared-index for the L path naturally

@@ -11,6 +11,7 @@ How to configure, build, test, understand, debug, and release
 | [benchmark.md](benchmark.md) | Measuring performance: the dual-link harness, the pass/fail bars, how to run it. |
 | [architecture.md](architecture.md) | Internal design: the two-package split, the overlay linking model, the per-routine module layout. |
 | [debugging.md](debugging.md) | Sanitizers, gdb, and the codebase-specific pitfalls (fp80 spill, loop alignment, TLS/PIC, SIMD dispatch). |
+| [tuning.md](tuning.md) | The Addendum/Rule findings the kernel comments cite: x87 stack depth, OMP outlining, loop direction, triangular scheduling. |
 | [release.md](release.md) | The version-bump → tag → publish ritual. |
 
 The **library kernels are hand-written** C/C++ — there is no code generator for
@@ -29,5 +30,6 @@ test
 benchmark
 architecture
 debugging
+tuning
 release
 ```

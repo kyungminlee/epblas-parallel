@@ -10,8 +10,8 @@
  * Reference: blas/src/mrotm.f.
  *
  * Loop shape: dflag is loop-invariant, so each branch keeps its own
- * for-loop (source-level unswitching).  Findings rule 7 — do NOT collapse
- * to a single inner loop with branches; gcc loses unswitching and emits
+ * for-loop (source-level unswitching).  Rule 7 — do NOT collapse to a
+ * single inner loop with branches; gcc loses unswitching and emits
  * 3× more store insns.
  */
 #include <stddef.h>
