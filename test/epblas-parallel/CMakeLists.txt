@@ -184,6 +184,18 @@ if(EPBLAS_PARALLEL_PYTHON3)
         TIMEOUT 60
         LABELS "lint")
 
+    # Source lint: the e/q L3 commons in src/epblas-openblas/common/ are
+    # maintained as identical copies (a deliberate call — the tree is a
+    # faithful OpenBLAS port and stays readable as one). Nothing about the
+    # build notices when an edit lands in only one of the pair, so this guard
+    # is what keeps that decision from becoming a slow leak.
+    add_test(NAME epblas_openblas_common_drift_guard
+        COMMAND ${EPBLAS_PARALLEL_PYTHON3}
+                ${CMAKE_SOURCE_DIR}/test/check_openblas_common_drift.py)
+    set_tests_properties(epblas_openblas_common_drift_guard PROPERTIES
+        TIMEOUT 60
+        LABELS "lint")
+
     # Symbol-level lint: every Fortran entry point ships as an LP64/ILP64 pair.
     # EPBLAS_FACADE_PAIR emits `name_` and `name_64_` from one definition, so
     # the two are identical by construction — but nothing forces a new routine
