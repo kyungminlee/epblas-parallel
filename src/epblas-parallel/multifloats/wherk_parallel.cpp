@@ -13,7 +13,7 @@
  * trailing gemm write disjoint regions — race-free and bitwise-identical to
  * the serial sweep. The alpha==0 / K==0 early exit either zeroes the diagonal
  * imaginary parts (beta==1, serial) or fans the per-column triangle scale
- * (schedule(static)). Delegates to wherk_serial when nested.
+ * (schedule(static, 1)). Delegates to wherk_serial when nested.
  */
 #include "wherk_kernel.h"
 #include "../common/epblas_facade.h"
@@ -64,7 +64,7 @@ static void wherk_core(
         }
 #ifdef _OPENMP
         const bool use_omp = (n >= WHERK_OMP_MIN && blas_omp_available());
-        #pragma omp parallel for if(use_omp) schedule(static)
+        #pragma omp parallel for if(use_omp) schedule(static, 1)
 #endif
         for (std::ptrdiff_t j = 0; j < n; ++j) wherk_scale_col(j, n, UPLO, beta, c, ldc);
         return;
@@ -72,12 +72,18 @@ static void wherk_core(
 
     const std::ptrdiff_t nb = wherk_block_nb();
 
+    std::ptrdiff_t pw = nb;
 #ifdef _OPENMP
-    const bool use_omp = (n >= WHERK_OMP_MIN && blas_omp_available());
+    const std::ptrdiff_t nthreads = blas_omp_max_threads();
+    const bool use_omp = (n >= WHERK_OMP_MIN && nthreads > 1);
+    /* Shrink the block step so the team gets ~2·nthreads panels at small N
+     * (N=64, nb=32 -> 2 blocks -> idle threads). Triangular C output makes the
+     * per-block work uneven, so oversubscribe for dynamic balance -> ppt=2. */
+    if (use_omp) pw = (std::ptrdiff_t)blas_omp_panel_width(n, nthreads, nb, 2);
     #pragma omp parallel for if(use_omp) schedule(dynamic, 1)
 #endif
-    for (std::ptrdiff_t jc = 0; jc < n; jc += nb) {
-        const std::ptrdiff_t jb = (n - jc < nb) ? (n - jc) : nb;
+    for (std::ptrdiff_t jc = 0; jc < n; jc += pw) {
+        const std::ptrdiff_t jb = (n - jc < pw) ? (n - jc) : pw;
         wherk_block(jc, jb, n, k, UPLO, TRANS, alpha, beta, a, lda, c, ldc);
     }
 }

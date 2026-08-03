@@ -11,7 +11,7 @@
  * diagonal block owns a disjoint set of C columns, so its diagonal update and
  * two trailing gemm calls write disjoint regions — race-free and bitwise-
  * identical to the serial sweep. The alpha==0 / K==0 early exit fans the
- * per-column triangle scale (schedule(static)). Delegates to wsyr2k_serial
+ * per-column triangle scale (schedule(static, 1)). Delegates to wsyr2k_serial
  * when nested.
  */
 #include "wsyr2k_kernel.h"
@@ -64,7 +64,7 @@ static void wsyr2k_core(
         if (ceq1(beta)) return;
 #ifdef _OPENMP
         const bool use_omp = (n >= WSYR2K_OMP_MIN && blas_omp_available());
-        #pragma omp parallel for if(use_omp) schedule(static)
+        #pragma omp parallel for if(use_omp) schedule(static, 1)
 #endif
         for (std::ptrdiff_t j = 0; j < n; ++j) wsyr2k_scale_col(j, n, UPLO, beta, c, ldc);
         return;
@@ -72,12 +72,18 @@ static void wsyr2k_core(
 
     const std::ptrdiff_t nb = wsyr2k_block_nb();
 
+    std::ptrdiff_t pw = nb;
 #ifdef _OPENMP
-    const bool use_omp = (n >= WSYR2K_OMP_MIN && blas_omp_available());
+    const std::ptrdiff_t nthreads = blas_omp_max_threads();
+    const bool use_omp = (n >= WSYR2K_OMP_MIN && nthreads > 1);
+    /* Shrink the block step so the team gets ~2·nthreads panels at small N
+     * (N=64, nb=32 -> 2 blocks -> idle threads). Triangular C output makes the
+     * per-block work uneven, so oversubscribe for dynamic balance -> ppt=2. */
+    if (use_omp) pw = (std::ptrdiff_t)blas_omp_panel_width(n, nthreads, nb, 2);
     #pragma omp parallel for if(use_omp) schedule(dynamic, 1)
 #endif
-    for (std::ptrdiff_t jc = 0; jc < n; jc += nb) {
-        const std::ptrdiff_t jb = (n - jc < nb) ? (n - jc) : nb;
+    for (std::ptrdiff_t jc = 0; jc < n; jc += pw) {
+        const std::ptrdiff_t jb = (n - jc < pw) ? (n - jc) : pw;
         wsyr2k_block(jc, jb, n, k, UPLO, TRANS, alpha, beta, a, lda, b, ldb, c, ldc);
     }
 }

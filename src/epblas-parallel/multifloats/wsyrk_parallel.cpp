@@ -10,7 +10,7 @@
  * diagonal block owns a disjoint set of C columns, so its diagonal update and
  * trailing gemm write disjoint regions — race-free and bitwise-identical to
  * the serial sweep. The alpha==0 / K==0 early exit fans the per-column triangle
- * scale (schedule(static)). Delegates to wsyrk_serial when nested.
+ * scale (schedule(static, 1)). Delegates to wsyrk_serial when nested.
  */
 #include "wsyrk_kernel.h"
 #include "mf_util.h"
@@ -58,7 +58,7 @@ static void wsyrk_core(
         if (ceq1(beta)) return;
 #ifdef _OPENMP
         const bool use_omp = (n >= WSYRK_OMP_MIN && blas_omp_available());
-        #pragma omp parallel for if(use_omp) schedule(static)
+        #pragma omp parallel for if(use_omp) schedule(static, 1)
 #endif
         for (std::ptrdiff_t j = 0; j < n; ++j) wsyrk_scale_col(j, n, UPLO, beta, c, ldc);
         return;

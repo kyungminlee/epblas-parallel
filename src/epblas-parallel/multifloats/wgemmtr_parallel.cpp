@@ -62,7 +62,7 @@ static void wgemmtr_core(
         if (ceq1(beta)) return;
 #ifdef _OPENMP
         const bool use_omp0 = (n >= WGEMMTR_OMP_MIN && blas_omp_available());
-        #pragma omp parallel for if(use_omp0) schedule(static)
+        #pragma omp parallel for if(use_omp0) schedule(static, 1)
 #endif
         for (std::ptrdiff_t j = 0; j < n; ++j)
             wgemmtr_beta_core(j, j + 1, n, upper, beta, c, ldc);
