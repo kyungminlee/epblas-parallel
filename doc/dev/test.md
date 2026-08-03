@@ -33,9 +33,10 @@ for s in 1 7 42 1234 20240617; do BLAS_FUZZ_SEED=$s ctest --test-dir build -L fu
 
 ## Source lints
 
-Five checks carry the label `lint` and run alongside the fuzz gate. They guard
+Six checks carry the label `lint` and run alongside the fuzz gate. They guard
 invariants the build cannot: things that are *correct* in every configuration
-this project compiles, and wrong in one it does not.
+this project compiles, and wrong in one it does not — or, in one case, simply
+absent, where the build's own file glob means absence compiles fine.
 
 ```bash
 ctest --test-dir build -L lint          # ~1 s, no build needed beyond configure
@@ -49,12 +50,21 @@ ctest --test-dir build -L 'fuzz|lint'   # the full gate
 | `epblas_parallel_config_template_guard` | `test/check_config_template_drift.py` | The two `Config.cmake.in` templates keep the same control flow. |
 | `epblas_parallel_doc_citation_guard` | `test/check_doc_citations.py` | Every `Addendum N` / `Rule N` cited in `src/` resolves to [tuning.md](tuning.md), and no entry is orphaned. |
 | `epblas_parallel_ilp64_pair_guard` | `test/check_ilp64_pairs.py` | The LP64/ILP64 target pairs stay in step. |
+| `epblas_parallel_perf_driver_parity_guard` | `test/check_perf_driver_parity.py` | Every `benchmark/drivers/target_kind10/perf_*.c` has its kind16 and multifloats twin, matching under the family projection. |
 
-Three of the five exist because a duplication was kept on purpose — the
-OpenBLAS port stays readable against upstream, the Config templates keep one
-canonical explanation and one cross-reference, the tuning findings stay cited
-rather than restated. A guard is what makes "keep it duplicated" a maintainable
+Four of the six exist because a duplication was kept on purpose — the OpenBLAS
+port stays readable against upstream, the Config templates keep one canonical
+explanation and one cross-reference, the tuning findings stay cited rather than
+restated, the perf drivers stay one-file-per-routine so tuning a size list is a
+one-file edit. A guard is what makes "keep it duplicated" a maintainable
 decision instead of a slow leak; if you add a copy, add its guard.
+
+The perf-driver guard is the one that catches an *absence* rather than a drift,
+and that is the harder failure: `test/epblas-parallel/CMakeLists.txt` globs the
+driver directory, so a routine with no driver on a target builds, links and
+passes everything — the timing instrument is simply blind there. `4e3218c` is
+the precedent, where the same gap in the dual harness hid a real regression on
+the complex `syrk`/`syr2k` twins until the gap closed.
 
 ## Performance
 

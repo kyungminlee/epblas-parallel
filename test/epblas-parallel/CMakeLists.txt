@@ -210,6 +210,20 @@ if(EPBLAS_PARALLEL_PYTHON3)
         TIMEOUT 60
         LABELS "lint")
 
+    # Coverage lint: the kernel-isolated perf drivers exist once per routine
+    # per target, and the three copies are byte-identical after the type
+    # preamble and family letters are swapped. The failure this catches is a
+    # driver that is simply *absent* on a target: the drivers are globbed, so
+    # nothing fails to build, nothing fails to link, and the instrument is
+    # blind there with no test going red. 4e3218c is the precedent — the same
+    # gap in the dual harness masked a real perf regression until it closed.
+    add_test(NAME epblas_parallel_perf_driver_parity_guard
+        COMMAND ${EPBLAS_PARALLEL_PYTHON3}
+                ${CMAKE_SOURCE_DIR}/test/check_perf_driver_parity.py)
+    set_tests_properties(epblas_parallel_perf_driver_parity_guard PROPERTIES
+        TIMEOUT 60
+        LABELS "lint")
+
     # Doc lint: the kernels cite shared tuning findings by label ("Addendum 18 /
     # Rule 21"). Those labels were unresolvable for a long time — the numbered
     # source they pointed at never made it into the repo — so ~50 of the best
