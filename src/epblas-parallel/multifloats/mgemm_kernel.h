@@ -39,6 +39,15 @@ using mgemm_T = multifloats::float64x2;
 /* Cache-block sizes (compile-time constants in mgemm_serial.cpp). */
 void mgemm_choose_blocks(std::ptrdiff_t *MC, std::ptrdiff_t *KC, std::ptrdiff_t *NC);
 
+/* beta pre-pass: C = beta * C (elementwise). The `_range` form covers columns
+ * [j0, j1) only — disjoint per column, so the parallel driver can `omp for`
+ * over slices; the full form is `_range(…, 0, n)`. */
+void mgemm_beta_prepass(std::ptrdiff_t m, std::ptrdiff_t n, mgemm_T beta,
+                        mgemm_T *c, std::ptrdiff_t ldc);
+void mgemm_beta_prepass_range(std::ptrdiff_t m, mgemm_T beta,
+                              mgemm_T *c, std::ptrdiff_t ldc,
+                              std::ptrdiff_t j0, std::ptrdiff_t j1);
+
 /* Scalar (non-SIMD) panel packers + macro kernel. */
 void mgemm_pack_A(const mgemm_T *A, std::ptrdiff_t lda,
                   std::ptrdiff_t ic, std::ptrdiff_t pc, std::ptrdiff_t ib, std::ptrdiff_t pb, std::ptrdiff_t ta, mgemm_T *Ap);

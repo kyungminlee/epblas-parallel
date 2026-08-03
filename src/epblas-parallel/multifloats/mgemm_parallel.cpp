@@ -67,14 +67,7 @@ static void mgemm_core(
 
     /* beta pre-pass runs serially in the calling thread (matches the
      * pre-split mgemm_). */
-    for (std::ptrdiff_t j = 0; j < n; ++j) {
-        TR *cj = &c[static_cast<std::size_t>(j) * ldc];
-        if (beta == zero_dd) {
-            for (std::ptrdiff_t i = 0; i < m; ++i) cj[i] = zero_dd;
-        } else if (beta != one_dd) {
-            for (std::ptrdiff_t i = 0; i < m; ++i) cj[i] = cj[i] * beta;
-        }
-    }
+    mgemm_beta_prepass(m, n, beta, c, ldc);
     if (alpha == zero_dd || k == 0) return;
 
     std::ptrdiff_t MC, KC, NC;

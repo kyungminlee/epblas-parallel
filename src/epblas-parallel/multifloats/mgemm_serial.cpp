@@ -45,6 +45,28 @@ void mgemm_choose_blocks(std::ptrdiff_t *MC, std::ptrdiff_t *KC, std::ptrdiff_t 
     *MC = g_mc; *KC = g_kc; *NC = g_nc;
 }
 
+/* beta pre-pass over columns [j0, j1): C[:, j] = beta * C[:, j] (elementwise;
+ * beta==1 is a no-op, beta==0 stores zeros without reading C). The column-range
+ * form exists so the parallel driver can `omp for` over disjoint column
+ * slices; (0, n) is the whole pre-pass. */
+void mgemm_beta_prepass_range(std::ptrdiff_t m, TR beta, TR *c, std::ptrdiff_t ldc,
+                              std::ptrdiff_t j0, std::ptrdiff_t j1)
+{
+    for (std::ptrdiff_t j = j0; j < j1; ++j) {
+        TR *cj = &c[static_cast<std::size_t>(j) * ldc];
+        if (beta == zero_dd) {
+            for (std::ptrdiff_t i = 0; i < m; ++i) cj[i] = zero_dd;
+        } else if (beta != one_dd) {
+            for (std::ptrdiff_t i = 0; i < m; ++i) cj[i] = cj[i] * beta;
+        }
+    }
+}
+
+void mgemm_beta_prepass(std::ptrdiff_t m, std::ptrdiff_t n, TR beta, TR *c, std::ptrdiff_t ldc)
+{
+    mgemm_beta_prepass_range(m, beta, c, ldc, 0, n);
+}
+
 void mgemm_pack_A(const TR * __restrict__ A, std::ptrdiff_t lda,
                   std::ptrdiff_t ic, std::ptrdiff_t pc, std::ptrdiff_t ib, std::ptrdiff_t pb,
                   std::ptrdiff_t ta, TR * __restrict__ Ap)
@@ -340,14 +362,7 @@ extern "C" void mgemm_serial(
 
     if (m <= 0 || n <= 0) return;
 
-    for (std::ptrdiff_t j = 0; j < n; ++j) {
-        TR *cj = &c[static_cast<std::size_t>(j) * ldc];
-        if (beta == zero_dd) {
-            for (std::ptrdiff_t i = 0; i < m; ++i) cj[i] = zero_dd;
-        } else if (beta != one_dd) {
-            for (std::ptrdiff_t i = 0; i < m; ++i) cj[i] = cj[i] * beta;
-        }
-    }
+    mgemm_beta_prepass(m, n, beta, c, ldc);
     if (alpha == zero_dd || k == 0) return;
 
     std::ptrdiff_t MC, KC, NC;
