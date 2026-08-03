@@ -116,20 +116,29 @@ static inline ptrdiff_t blas_part_bound(ptrdiff_t total, ptrdiff_t idx,
 
 /* Outer panel width for a threaded L3 panel loop. The cache-tuned serial
  * block `nb` leaves too few panels to feed the team at small problem sizes
- * (axis=64, nb=32 -> 2 panels, so 2 of 4 threads sit idle). When the default
- * step already yields enough panels (>= nt*ppt) the cache-optimal `nb` is
- * returned unchanged, so larger N is never disturbed. Otherwise the width is
- * shrunk to deliver about nt*ppt panels, floored at 8 so each panel still
- * amortizes its trailing-GEMM overhead, and never wider than nb. Use ppt=1
- * for equal-work (rectangular) panels balanced by schedule(static); a larger
- * ppt for triangular work that needs finer granularity for dynamic balance. */
+ * (axis=64, nb=32 -> 2 panels, so 2 of 4 threads sit idle), and just above
+ * each multiple of nt*ppt panels it strands a near-empty final round (e.g.
+ * 13 nb-panels over 12 slots: one thread does 2 panels while 11 wait).
+ * Round the panel COUNT up to a whole number of team rounds instead: with
+ *     rounds = ceil(axis / (nb*nt*ppt))
+ * the width  pw = ceil(axis / (rounds*nt*ppt))  is the widest step that
+ * still divides the loop into rounds*nt*ppt near-equal panels, so every
+ * round is full and no panel exceeds nb. When nb already feeds the team
+ * exactly (axis a multiple of nb*nt*ppt) this returns nb unchanged, and pw
+ * only ever shrinks below nb by the minimum needed to level the rounds —
+ * large N keeps cache-sized panels. No lower floor: a panel narrower than
+ * the old floor of 8 only occurs when axis itself is tiny, where a short
+ * panel beats an idle thread. Use ppt=1 for equal-work (rectangular) panels
+ * balanced by schedule(static); a larger ppt for triangular work that needs
+ * finer granularity for dynamic balance. */
 static inline ptrdiff_t blas_omp_panel_width(ptrdiff_t axis, ptrdiff_t nt,
                                              ptrdiff_t nb, ptrdiff_t ppt) {
-    if (nt <= 1) return nb;
-    const ptrdiff_t want = nt * ppt;
-    if ((axis + nb - 1) / nb >= want) return nb;   /* nb already feeds the team */
-    ptrdiff_t pw = axis / want;
-    if (pw < 8)  pw = 8;
+    if (nt <= 1 || axis <= 0) return nb;
+    const ptrdiff_t slots = nt * ppt;
+    ptrdiff_t rounds = (axis + nb * slots - 1) / (nb * slots);
+    if (rounds < 1) rounds = 1;
+    ptrdiff_t pw = (axis + rounds * slots - 1) / (rounds * slots);
+    if (pw < 1)  pw = 1;
     if (pw > nb) pw = nb;
     return pw;
 }
