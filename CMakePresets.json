@@ -10,7 +10,8 @@
             "generator": "Unix Makefiles",
             "binaryDir": "${sourceDir}/build",
             "cacheVariables": {
-                "CMAKE_BUILD_TYPE": "Release"
+                "CMAKE_BUILD_TYPE": "Release",
+                "EPBLAS_PARALLEL_REGISTER_LONG_TESTS": "OFF"
             }
         },
 
@@ -19,6 +20,16 @@
             "displayName": "Linux (gcc/g++)",
             "description": "Builds all overlays for every eplinalg target it can find on CMAKE_PREFIX_PATH.",
             "inherits": "_linux-base"
+        },
+
+        {
+            "name": "linux-long",
+            "displayName": "Linux (gcc/g++), long tests registered",
+            "description": "Same tree as `linux`, but registers the perf and sweep tests with ctest. Used by the perf/sweep/e2e workflows; a plain `linux` configure leaves them out so a bare ctest stays fast.",
+            "inherits": "_linux-base",
+            "cacheVariables": {
+                "EPBLAS_PARALLEL_REGISTER_LONG_TESTS": "ON"
+            }
         },
 
         {
@@ -57,6 +68,7 @@
             "name": "linux",
             "configurePreset": "linux"
         },
+        {"name": "linux-long", "configurePreset": "linux-long"},
         {"name": "release", "configurePreset": "release"},
         {"name": "debug",   "configurePreset": "debug"},
         {"name": "asan",    "configurePreset": "asan"}
@@ -78,22 +90,25 @@
         },
         {
             "name": "perf",
-            "description": "Run the C perf harnesses (slow; per-binary timeout 1800s).",
+            "description": "Run the C perf harnesses (slow; per-binary timeout 1800s). Needs the linux-long configure preset — a `linux` tree does not register them.",
             "inherits": "_linux-base",
+            "configurePreset": "linux-long",
             "execution": {"jobs": 1, "timeout": 1800},
             "filter": {"include": {"label": "perf"}}
         },
         {
             "name": "sweep",
-            "description": "Run the in-process dual-link sweep dual_sweep_{e,q,m} (hours).",
+            "description": "Run the in-process dual-link sweep dual_sweep_{e,q,m} (hours). Needs the linux-long configure preset.",
             "inherits": "_linux-base",
+            "configurePreset": "linux-long",
             "execution": {"jobs": 1, "timeout": 7200},
             "filter": {"include": {"label": "sweep"}}
         },
         {
             "name": "e2e",
-            "description": "Run everything: fuzz + perf + sweep.",
+            "description": "Run everything: fuzz + lint + perf + sweep. Needs the linux-long configure preset.",
             "inherits": "_linux-base",
+            "configurePreset": "linux-long",
             "execution": {"jobs": 1, "timeout": 7200}
         }
     ],
@@ -112,8 +127,8 @@
             "name": "perf",
             "description": "configure -> build -> per-routine perf harnesses.",
             "steps": [
-                {"type": "configure", "name": "linux"},
-                {"type": "build",     "name": "linux"},
+                {"type": "configure", "name": "linux-long"},
+                {"type": "build",     "name": "linux-long"},
                 {"type": "test",      "name": "perf"}
             ]
         },
@@ -121,8 +136,8 @@
             "name": "sweep",
             "description": "configure -> build -> in-process dual-link sweep.",
             "steps": [
-                {"type": "configure", "name": "linux"},
-                {"type": "build",     "name": "linux"},
+                {"type": "configure", "name": "linux-long"},
+                {"type": "build",     "name": "linux-long"},
                 {"type": "test",      "name": "sweep"}
             ]
         },
@@ -130,8 +145,8 @@
             "name": "e2e",
             "description": "configure -> build -> everything (fuzz + perf + sweep). Overnight run.",
             "steps": [
-                {"type": "configure", "name": "linux"},
-                {"type": "build",     "name": "linux"},
+                {"type": "configure", "name": "linux-long"},
+                {"type": "build",     "name": "linux-long"},
                 {"type": "test",      "name": "e2e"}
             ]
         }

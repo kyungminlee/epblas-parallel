@@ -137,14 +137,18 @@ foreach(_target IN LISTS EPBLAS_PARALLEL_TESTABLE_TARGETS)
                 -ffunction-sections -fdata-sections)
             target_link_options(ep_${_name} PRIVATE LINKER:--gc-sections)
             file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/reports/epblas-openblas)
-            foreach(_threads 1 4)
-                set(_test_name epblas_openblas_${_name}_omp${_threads})
-                add_test(NAME ${_test_name} COMMAND ep_${_name}
-                         WORKING_DIRECTORY ${CMAKE_BINARY_DIR}/reports/epblas-openblas)
-                set_tests_properties(${_test_name} PROPERTIES
-                    ENVIRONMENT "OMP_NUM_THREADS=${_threads}"
-                    LABELS "perf;epblas-openblas-perf;epblas-openblas-perf-omp${_threads}")
-            endforeach()
+            # Built unconditionally, registered only when asked — see
+            # EPBLAS_PARALLEL_REGISTER_LONG_TESTS in test/CMakeLists.txt.
+            if(EPBLAS_PARALLEL_REGISTER_LONG_TESTS)
+                foreach(_threads 1 4)
+                    set(_test_name epblas_openblas_${_name}_omp${_threads})
+                    add_test(NAME ${_test_name} COMMAND ep_${_name}
+                             WORKING_DIRECTORY ${CMAKE_BINARY_DIR}/reports/epblas-openblas)
+                    set_tests_properties(${_test_name} PROPERTIES
+                        ENVIRONMENT "OMP_NUM_THREADS=${_threads}"
+                        LABELS "perf;epblas-openblas-perf;epblas-openblas-perf-omp${_threads}")
+                endforeach()
+            endif()
         endforeach()
     endif()
 endforeach()

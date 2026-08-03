@@ -3,6 +3,22 @@
 
 find_program(FYPP fypp REQUIRED)
 
+# ── The long-test gate ───────────────────────────────────────────
+# `perf` cases run 100-750 s each and the `sweep` cases run for hours.
+# Registering them by default made a bare `ctest --test-dir build` a
+# 1087-test, multi-hour run, with nothing but a comment to warn anyone
+# who typed the obvious command. Default OFF, so `ctest` means the
+# ~453-test correctness gate.
+#
+# This gates `add_test` only. The perf executables are still built
+# unconditionally, so the drivers keep their compile and link coverage
+# and `ctest`'s contents are the only thing that changes.
+#
+# The `perf`, `sweep` and `e2e` presets turn it on via the `linux-long`
+# configure preset, which shares `build/` with `linux`.
+option(EPBLAS_PARALLEL_REGISTER_LONG_TESTS
+    "Register the perf and sweep tests with ctest (they run for hours)" OFF)
+
 # Helper for per-target wrapper shims:
 #   add_fypp_source(<out_var> <shim.fypp> <body_dir>)
 # generates <build>/<target_subdir>/<basename>.f90 from <shim.fypp>,
@@ -89,9 +105,8 @@ add_subdirectory(epblas-openblas)
 # ── End-to-end perf sweeps (label `sweep`, ~30 min–hours) ─────────
 # In-process namespaced dual-link harness: par/ob/mig linked into one
 # binary, timed interleaved per rep (benchmark/dual/run_dual.sh). Registered
-# as ctest tests so the `sweep` and `e2e` workflow presets can pull them
-# in. Default `ctest` invocations should exclude `-L sweep` (or use
-# `--preset fuzz`) — they're long-running.
+# only under EPBLAS_PARALLEL_REGISTER_LONG_TESTS, which the `sweep` and
+# `e2e` presets set; see the option's comment at the top of this file.
 #
 # Derived from the targets that actually exist, not from a literal `e q m`.
 # The hardcoded list registered dual_sweep_m unconditionally, so
@@ -104,16 +119,18 @@ add_subdirectory(epblas-openblas)
 # `${LIB}_parallel`, `${LIB}_openblas` and `${LIB}_migrated_build` before it
 # times anything — being TESTABLE covers par and mig but says nothing about
 # the epblas-openblas port, which is per-target and incomplete by design.
-foreach(_target IN LISTS EPBLAS_PARALLEL_TESTABLE_TARGETS)
-  set(_prefix "${EPBLAS_PARALLEL_PREFIX_${_target}}")
-  string(SUBSTRING "${_prefix}" 0 1 fam)
-  if(NOT TARGET ${_prefix}blas_openblas OR NOT TARGET ${_prefix}blas_migrated)
-    continue()
-  endif()
-  add_test(NAME dual_sweep_${fam}
-      COMMAND bash ${PROJECT_SOURCE_DIR}/benchmark/dual/run_dual.sh ${fam})
-  set_tests_properties(dual_sweep_${fam} PROPERTIES
-      ENVIRONMENT "BUILD=${PROJECT_BINARY_DIR}"
-      LABELS "sweep"
-      TIMEOUT 14400)
-endforeach()
+if(EPBLAS_PARALLEL_REGISTER_LONG_TESTS)
+  foreach(_target IN LISTS EPBLAS_PARALLEL_TESTABLE_TARGETS)
+    set(_prefix "${EPBLAS_PARALLEL_PREFIX_${_target}}")
+    string(SUBSTRING "${_prefix}" 0 1 fam)
+    if(NOT TARGET ${_prefix}blas_openblas OR NOT TARGET ${_prefix}blas_migrated)
+      continue()
+    endif()
+    add_test(NAME dual_sweep_${fam}
+        COMMAND bash ${PROJECT_SOURCE_DIR}/benchmark/dual/run_dual.sh ${fam})
+    set_tests_properties(dual_sweep_${fam} PROPERTIES
+        ENVIRONMENT "BUILD=${PROJECT_BINARY_DIR}"
+        LABELS "sweep"
+        TIMEOUT 14400)
+  endforeach()
+endif()

@@ -128,9 +128,13 @@ foreach(_target IN LISTS EPBLAS_PARALLEL_TESTABLE_TARGETS)
                 -ffunction-sections -fdata-sections)
             target_link_options(${_name} PRIVATE
                 LINKER:--gc-sections)
-            add_test(NAME epblas_parallel_${_name} COMMAND ${_name})
-            set_tests_properties(epblas_parallel_${_name}
-                PROPERTIES LABELS "perf")
+            # Built unconditionally, registered only when asked — see
+            # EPBLAS_PARALLEL_REGISTER_LONG_TESTS in test/CMakeLists.txt.
+            if(EPBLAS_PARALLEL_REGISTER_LONG_TESTS)
+                add_test(NAME epblas_parallel_${_name} COMMAND ${_name})
+                set_tests_properties(epblas_parallel_${_name}
+                    PROPERTIES LABELS "perf")
+            endif()
         endforeach()
     endif()
 endforeach()
