@@ -92,7 +92,24 @@ add_subdirectory(epblas-openblas)
 # as ctest tests so the `sweep` and `e2e` workflow presets can pull them
 # in. Default `ctest` invocations should exclude `-L sweep` (or use
 # `--preset fuzz`) — they're long-running.
-foreach(fam e q m)
+#
+# Derived from the targets that actually exist, not from a literal `e q m`.
+# The hardcoded list registered dual_sweep_m unconditionally, so
+# -DEPBLAS_PARALLEL_BUILD_multifloats=OFF produced a test that configures
+# cleanly and then fails at run time on a missing archive.
+#
+# The family letter is the first character of the target's prefix (ey → e,
+# qx → q, mw → m), which is the same mapping run_dual.sh documents at :14.
+# All three legs must be present, because step 1 of the script rebuilds
+# `${LIB}_parallel`, `${LIB}_openblas` and `${LIB}_migrated_build` before it
+# times anything — being TESTABLE covers par and mig but says nothing about
+# the epblas-openblas port, which is per-target and incomplete by design.
+foreach(_target IN LISTS EPBLAS_PARALLEL_TESTABLE_TARGETS)
+  set(_prefix "${EPBLAS_PARALLEL_PREFIX_${_target}}")
+  string(SUBSTRING "${_prefix}" 0 1 fam)
+  if(NOT TARGET ${_prefix}blas_openblas OR NOT TARGET ${_prefix}blas_migrated)
+    continue()
+  endif()
   add_test(NAME dual_sweep_${fam}
       COMMAND bash ${PROJECT_SOURCE_DIR}/benchmark/dual/run_dual.sh ${fam})
   set_tests_properties(dual_sweep_${fam} PROPERTIES
