@@ -36,6 +36,7 @@
 #include "../common/blas_char.h"
 #include "../common/blas_math.h"
 #include "xl3_complex.h"
+#include "qtri_kernel.h"    /* qtri_row_bounds — area-balanced M partition */
 #include "../common/epblas_facade.h"
 #include <stddef.h>
 #include <stdbool.h>
@@ -155,11 +156,12 @@ static void xher2k_core(
             TR *Ap_A = Ap_A_arr[tid];
             TR *Ap_B = Ap_B_arr[tid];
 
-            /* M-axis (= N output rows) partition into per-thread chunks. */
-            const ptrdiff_t m_chunk = blas_round_up((n + nth - 1) / nth, MR);
-            const ptrdiff_t m_lo = tid * m_chunk;
-            ptrdiff_t m_hi = m_lo + m_chunk;
-            if (m_hi > n) m_hi = n;
+            /* M-axis (= N output rows) partition into per-thread chunks, sized
+             * by triangular AREA so each thread carries equal work (an equal-
+             * row split caps the speedup at ~16/7 — the fat-end thread hogs
+             * 7/16 of a triangular output). */
+            ptrdiff_t m_lo, m_hi;
+            qtri_row_bounds(UPLO, n, nth, tid, MR, &m_lo, &m_hi);
 
             for (ptrdiff_t js = 0; js < n; js += NC) {
                 const ptrdiff_t jb = (n - js < NC) ? (n - js) : NC;
