@@ -1,10 +1,10 @@
 # epblas-openblas overlay test suite — multi-target driver.
 #
-# Per target in EPBLAS_PARALLEL_BUILT_TARGETS that has an epblas-openblas
+# Per target in EPBLAS_PARALLEL_TESTABLE_TARGETS that has an epblas-openblas
 # kernel set, we build consistency / perf executables that
 # compare the epblas-openblas overlay archive against the
-# `<prefix>blas_openblas_migrated` renamed-migrated archive (also
-# produced by src/epblas-openblas/).
+# `<prefix>blas_openblas_migrated` renamed-migrated archive (built one
+# level up, by _epblas_make_migrated_archive in test/CMakeLists.txt).
 #
 # Body .fypp templates are REUSED from test/epblas-parallel/ — same
 # Fortran ABI, parameterized by overlay-archive symbol name only.

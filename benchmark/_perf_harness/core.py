@@ -7,7 +7,8 @@ generator in benchmark/_perf_harness/dual.py.
 from __future__ import annotations
 
 # ---------------------------------------------------------------------------
-# Routine catalog (basenames per target, in src/CMakeLists.txt order).
+# Routine catalog (basenames per target, in the order the kernels are listed
+# in src/epblas-parallel/<target>/CMakeLists.txt).
 # ---------------------------------------------------------------------------
 KIND10 = (
     'egemm ygemm egemmtr ygemmtr etrsm ytrsm etrmm ytrmm '

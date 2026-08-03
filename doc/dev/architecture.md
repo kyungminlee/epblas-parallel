@@ -53,7 +53,7 @@ the overlay defines is pulled into the consumer's binary and *wins* over the
 serial baseline's same-named symbol. The overlay covers the full baseline
 surface, so the composite is a drop-in replacement for `eplinalg::{ey,qx,mw}blas`
 — consumers relink, nothing else changes. (This is the model the source
-comments refer to; it supersedes the historical `doc/design.md`.)
+comments refer to.)
 
 The perf harness relies on the same "same symbols, different archives" property
 in reverse: it namespaces par/ob/mig archives with `objcopy` so all three
