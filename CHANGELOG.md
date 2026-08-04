@@ -7,12 +7,13 @@ semantics (minor = feature, patch = fix).
 
 ## [Unreleased]
 
-## [0.17.1] - 2026-08-03
+## [0.17.2] - 2026-08-04
 
 ### Removed
 - The release tarballs no longer bundle the FetchContent-built multifloats
-  package (`libmultifloats-lto-*.a`, `include/multifloats/`,
-  `lib/cmake/multifloats/`, `share/doc/multifloats/`). multifloats is an
+  package (`libmultifloats-lto-*.a`, `include/multifloats/` and the
+  `include/multifloats.h` umbrella header, `lib/cmake/multifloats/`,
+  `share/doc/multifloats/`). multifloats is an
   external dependency with its own releases, and the LTO archives are
   GCC-version-locked bytecode that only the exact builder toolchain can
   consume. The whole bundle goes as one unit — shipping the CMake package
