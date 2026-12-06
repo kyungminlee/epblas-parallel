@@ -37,6 +37,7 @@
 #include <quadmath.h>
 #include <stddef.h>
 #include <stdlib.h>
+#include <stdio.h>
 #include <ctype.h>
 #ifdef _OPENMP
 #include <omp.h>
@@ -67,11 +68,12 @@ void xsymm_(
 
     if (M <= 0 || N <= 0) return;
 
-    /* Beta pre-pass. */
-    qblas_ygemm_beta((ptrdiff_t)M, (ptrdiff_t)N, beta_r, beta_i,
-                     c, (ptrdiff_t)(*ldc_));
-
-    if (alphar == 0.0Q && alphai == 0.0Q) return;
+    /* alpha==0: the beta pass on C is the entire operation. */
+    if (alphar == 0.0Q && alphai == 0.0Q) {
+        qblas_ygemm_beta((ptrdiff_t)M, (ptrdiff_t)N, beta_r, beta_i,
+                         c, (ptrdiff_t)(*ldc_));
+        return;
+    }
 
     const T *A_eff = (side == 'L') ? a : b;
     const T *B_eff = (side == 'L') ? b : a;
@@ -80,7 +82,11 @@ void xsymm_(
     const int ldc    = *ldc_;
     const int K = (side == 'L') ? M : N;
 
-    if (K == 0) return;
+    if (K == 0) {
+        qblas_ygemm_beta((ptrdiff_t)M, (ptrdiff_t)N, beta_r, beta_i,
+                         c, (ptrdiff_t)(*ldc_));
+        return;
+    }
 
     int MC0, KC, NC;
     qblas_ygemm_blocks(&MC0, &KC, &NC);
@@ -110,11 +116,21 @@ void xsymm_(
     long mnk = (long)M * (long)N * (long)K;
     if (mnk < 64L * 64L * 64L) nthreads = 1;
 
+    /* All pack allocations happen BEFORE the in-place beta pass on C so
+     * a failure can never leave C scaled but not updated; benchmark-
+     * reference policy is to abort() loudly on failure. */
     T *Bp = aligned_alloc(64, (bp_bytes + 63) & ~(size_t)63);
-    if (!Bp) return;
+    if (!Bp) {
+        fprintf(stderr, "xsymm: pack buffer allocation failed\n");
+        abort();
+    }
 
     T **Ap_arr = calloc((size_t)nthreads, sizeof(T *));
-    if (!Ap_arr) { free(Bp); return; }
+    if (!Ap_arr) {
+        free(Bp);
+        fprintf(stderr, "xsymm: pack buffer allocation failed\n");
+        abort();
+    }
     int alloc_ok = 1;
     for (int t = 0; t < nthreads; ++t) {
         Ap_arr[t] = aligned_alloc(64, (ap_bytes + 63) & ~(size_t)63);
@@ -123,8 +139,13 @@ void xsymm_(
     if (!alloc_ok) {
         for (int t = 0; t < nthreads; ++t) free(Ap_arr[t]);
         free(Ap_arr); free(Bp);
-        return;
+        fprintf(stderr, "xsymm: pack buffer allocation failed\n");
+        abort();
     }
+
+    /* Beta pre-pass — after every allocation has succeeded. */
+    qblas_ygemm_beta((ptrdiff_t)M, (ptrdiff_t)N, beta_r, beta_i,
+                     c, (ptrdiff_t)(*ldc_));
 
 #ifdef _OPENMP
     #pragma omp parallel num_threads(nthreads)

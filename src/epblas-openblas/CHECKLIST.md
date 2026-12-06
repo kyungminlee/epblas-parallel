@@ -18,8 +18,12 @@ against the migrated baseline via `test/epblas-openblas/`.
 > `e→q`/`y→x`/`ie→iq`/`iy→ix`/`ey→qx`/`ye→xq`). All **75 routines** are
 > ported and pass the consistency suite **75/75** against the
 > `eplinalg::qxblas` migrated baseline (`ctest -R
-> 'epblas_openblas_fuzz_(q|x|iq|ix)'`). The two trees are kept in sync by
-> hand. The per-routine table below is kind10-specific (bench numbers not
+> 'epblas_openblas_fuzz_(q|x|iq|ix)'`). The four e/q L3 file pairs in
+> `common/` are held identical, up to the substitution set above, by
+> `test/check_openblas_common_drift.py` (ctest label `lint`); the
+> per-routine files in `kind10/`, `kind16/` and `multifloats/` have no such
+> guard and are kept in sync by hand, so a fix made in one tree belongs in
+> the other two. The per-routine table below is kind10-specific (bench numbers not
 > re-gathered for kind16; the algorithm is identical at both precisions).
 
 Naming map (project convention, matches `blas/src/`):

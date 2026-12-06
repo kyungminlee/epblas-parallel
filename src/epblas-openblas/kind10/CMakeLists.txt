@@ -107,8 +107,8 @@ set(_helpers
     ../common/eblas_l3_complex.c
 )
 
-# Publish the overlay-covered routine set so the driver in
-# src/epblas-openblas/CMakeLists.txt knows which symbols to objcopy-rename
+# Publish the overlay-covered routine set so
+# test/CMakeLists.txt knows which symbols to objcopy-rename
 # in the matching `${LIB_PREFIX}blas_openblas_migrated` archive.
 epblas_kernel_routines(_routines ${_kernels})
 set(EPBLAS_OPENBLAS_OVERLAY_ROUTINES "${_routines}" PARENT_SCOPE)

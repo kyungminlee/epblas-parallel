@@ -37,6 +37,7 @@
 #include <quadmath.h>
 #include <stddef.h>
 #include <stdlib.h>
+#include <stdio.h>
 #include <ctype.h>
 #ifdef _OPENMP
 #include <omp.h>
@@ -126,10 +127,11 @@ void qgemm_(
      * beta pass on C (handled below). */
     if (M <= 0 || N <= 0) return;
 
-    /* Beta pre-pass — written exactly once before the K-walk starts. */
-    qblas_egemm_beta((ptrdiff_t)M, (ptrdiff_t)N, beta, c, (ptrdiff_t)ldc);
-
-    if (K == 0 || alpha == 0.0Q) return;
+    /* K==0 / alpha==0: the beta pass on C is the entire operation. */
+    if (K == 0 || alpha == 0.0Q) {
+        qblas_egemm_beta((ptrdiff_t)M, (ptrdiff_t)N, beta, c, (ptrdiff_t)ldc);
+        return;
+    }
 
     /* Block sizes (env-overridable). */
     int MC0, KC, NC;
@@ -165,15 +167,23 @@ void qgemm_(
     if (mnk < 64L * 64L * 64L) nthreads = 1;
 
     /* Allocate per-thread Ap and the shared Bp BEFORE the parallel
-     * region. If any allocation fails we abort the whole call —
-     * we can't have some threads skipping the loop body while others
-     * proceed, since `omp single` / `omp barrier` require every
-     * thread in the team to encounter them. */
+     * region (every thread must encounter each `omp single` /
+     * `omp barrier`) and BEFORE the in-place beta pass on C, so a
+     * failed allocation can never leave C scaled but not updated.
+     * This leg is a benchmark reference: on failure, be loud and
+     * abort() rather than silently return a wrong result. */
     T *Bp = aligned_alloc(64, (bp_bytes + 63) & ~(size_t)63);
-    if (!Bp) return;
+    if (!Bp) {
+        fprintf(stderr, "qgemm: pack buffer allocation failed\n");
+        abort();
+    }
 
     T **Ap_arr = calloc((size_t)nthreads, sizeof(T *));
-    if (!Ap_arr) { free(Bp); return; }
+    if (!Ap_arr) {
+        free(Bp);
+        fprintf(stderr, "qgemm: pack buffer allocation failed\n");
+        abort();
+    }
     int alloc_ok = 1;
     for (int t = 0; t < nthreads; ++t) {
         Ap_arr[t] = aligned_alloc(64, (ap_bytes + 63) & ~(size_t)63);
@@ -183,8 +193,12 @@ void qgemm_(
         for (int t = 0; t < nthreads; ++t) free(Ap_arr[t]);
         free(Ap_arr);
         free(Bp);
-        return;
+        fprintf(stderr, "qgemm: pack buffer allocation failed\n");
+        abort();
     }
+
+    /* Beta pre-pass — written exactly once before the K-walk starts. */
+    qblas_egemm_beta((ptrdiff_t)M, (ptrdiff_t)N, beta, c, (ptrdiff_t)ldc);
 
 #ifdef _OPENMP
     #pragma omp parallel num_threads(nthreads)

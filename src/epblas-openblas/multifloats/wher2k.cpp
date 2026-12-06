@@ -54,6 +54,7 @@
 #include "mblas_tuning.h"
 #include <stddef.h>
 #include <stdlib.h>
+#include <stdio.h>
 #include <ctype.h>
 #ifdef _OPENMP
 #include <omp.h>
@@ -85,12 +86,15 @@ extern "C" void wher2k_(
 
     if (N <= 0) return;
 
-    if (uplo == 'U') mblas_yherk_beta_u((ptrdiff_t)N, beta_r,
-                                        c, (ptrdiff_t)ldc);
-    else             mblas_yherk_beta_l((ptrdiff_t)N, beta_r,
-                                        c, (ptrdiff_t)ldc);
-
-    if (K == 0 || (alphar == 0.0 && alphai == 0.0)) return;
+    /* K==0 / alpha==0: the triangular beta pass on the UPLO triangle
+     * of C is the entire operation. */
+    if (K == 0 || (alphar == 0.0 && alphai == 0.0)) {
+        if (uplo == 'U') mblas_yherk_beta_u((ptrdiff_t)N, beta_r,
+                                            c, (ptrdiff_t)ldc);
+        else             mblas_yherk_beta_l((ptrdiff_t)N, beta_r,
+                                            c, (ptrdiff_t)ldc);
+        return;
+    }
 
     int MC0, KC, NC;
     mblas_ygemm_blocks(&MC0, &KC, &NC);
@@ -119,18 +123,28 @@ extern "C" void wher2k_(
     long nnk = (long)N * (long)N * (long)K;
     if (nnk < 64L * 64L * 64L) nthreads = 1;
 
-    /* Two pre-packed Bp panels per (jc, pc) tile: Bp_B holds B (used in
+    /* All pack allocations happen BEFORE the in-place beta pass on C so
+     * a failure can never leave C scaled but not updated; benchmark-
+     * reference policy is to abort() loudly on failure.
+     *
+     * Two pre-packed Bp panels per (jc, pc) tile: Bp_B holds B (used in
      * pass 1 as the Bp role) and Bp_A holds A (used in pass 2 as the Bp
      * role). Each thread keeps its own pair of Ap workspaces — Ap_A
      * (used in pass 1) and Ap_B (used in pass 2). */
     T *Bp_A = (T *)aligned_alloc(64, (bp_bytes + 63) & ~(size_t)63);
     T *Bp_B = (T *)aligned_alloc(64, (bp_bytes + 63) & ~(size_t)63);
-    if (!Bp_A || !Bp_B) { free(Bp_A); free(Bp_B); return; }
+    if (!Bp_A || !Bp_B) {
+        free(Bp_A); free(Bp_B);
+        fprintf(stderr, "wher2k: pack buffer allocation failed\n");
+        abort();
+    }
 
     T **Ap_A_arr = (T **)calloc((size_t)nthreads, sizeof(T *));
     T **Ap_B_arr = (T **)calloc((size_t)nthreads, sizeof(T *));
     if (!Ap_A_arr || !Ap_B_arr) {
-        free(Ap_A_arr); free(Ap_B_arr); free(Bp_A); free(Bp_B); return;
+        free(Ap_A_arr); free(Ap_B_arr); free(Bp_A); free(Bp_B);
+        fprintf(stderr, "wher2k: pack buffer allocation failed\n");
+        abort();
     }
     int alloc_ok = 1;
     for (int t = 0; t < nthreads; ++t) {
@@ -142,8 +156,17 @@ extern "C" void wher2k_(
         for (int t = 0; t < nthreads; ++t) {
             free(Ap_A_arr[t]); free(Ap_B_arr[t]);
         }
-        free(Ap_A_arr); free(Ap_B_arr); free(Bp_A); free(Bp_B); return;
+        free(Ap_A_arr); free(Ap_B_arr); free(Bp_A); free(Bp_B);
+        fprintf(stderr, "wher2k: pack buffer allocation failed\n");
+        abort();
     }
+
+    /* Triangular beta pre-pass on the UPLO triangle of C only —
+     * after every allocation has succeeded. */
+    if (uplo == 'U') mblas_yherk_beta_u((ptrdiff_t)N, beta_r,
+                                        c, (ptrdiff_t)ldc);
+    else             mblas_yherk_beta_l((ptrdiff_t)N, beta_r,
+                                        c, (ptrdiff_t)ldc);
 
     /* Per upstream's KERNEL_R/L choice (see header for derivation):
      *   TRANS='N' (!CONJ) → GEMM_KERNEL_R → conjugate Bp
