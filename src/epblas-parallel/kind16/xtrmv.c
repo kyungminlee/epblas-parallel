@@ -112,11 +112,17 @@ static bool xtrmv_omp(bool upper, bool trans_t, bool conj_a, bool nounit, ptrdif
                     for (ptrdiff_t i = j + 1; i < n; ++i) y_priv[i] += xj * aj[i];
                 }
             } else if (blk) {
-                for (ptrdiff_t j = rng[tid]; j < rng[tid + 1]; ++j) {
-                    const TC xj = x[j];
-                    const TC *aj = &A_(0, j);
-                    for (ptrdiff_t i = 0; i < j; ++i) y_priv[i] += xj * aj[i];
-                    y_priv[j] += xj * (nounit ? aj[j] : one);
+                /* Workshare over the block index: rng[] is sized for the
+                 * requested team, so a short team still covers every block.
+                 * A full team gets block b on thread b. */
+                #pragma omp for schedule(static, 1)
+                for (ptrdiff_t b = 0; b < nthreads; ++b) {
+                    for (ptrdiff_t j = rng[b]; j < rng[b + 1]; ++j) {
+                        const TC xj = x[j];
+                        const TC *aj = &A_(0, j);
+                        for (ptrdiff_t i = 0; i < j; ++i) y_priv[i] += xj * aj[i];
+                        y_priv[j] += xj * (nounit ? aj[j] : one);
+                    }
                 }
             } else {
                 #pragma omp for schedule(static, 1)
@@ -127,7 +133,8 @@ static bool xtrmv_omp(bool upper, bool trans_t, bool conj_a, bool nounit, ptrdif
                     y_priv[j] += xj * (nounit ? aj[j] : one);
                 }
             }
-            /* blk path has no implicit omp-for barrier; sync before reduce. */
+            /* Every arm ends in an omp-for's implicit barrier; this explicit one
+             * is redundant and only marks that the reduce needs all y_priv done. */
             #pragma omp barrier
             #pragma omp for schedule(static)
             for (ptrdiff_t i = 0; i < n; ++i) {
