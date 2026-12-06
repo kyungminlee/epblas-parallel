@@ -33,10 +33,23 @@ program fuzz_${routine}$
     print '(a,i0,a,i0)', 'fuzz_${routine}$: seed=', seed, '  cases=', ncases
     call seed_rng(seed); fails = 0
     do ic = 1, ncases
-        ! Salt (audit F1): XTRMV_OMP_MIN = 128 sits above the 96 cap
-        ! (YTRMV gates at 48). Every 8th case draws from the threaded
-        ! regime.
-        n = rand_size_salted_degen(ic, 2, 1, 96, 128, 192)
+        ! Size regimes (audit F1/F2, and the c12e9ae regression):
+        !   - most cases: 1..96, below every threading gate except YTRMV's (48);
+        !   - mod(ic, 16) == 4: 128..319, the threaded cyclic path
+        !     (ETRMV/QTRMV/XTRMV_OMP_MIN = 128) BELOW the block threshold;
+        !   - mod(ic, 8) == 0 (salted): 320..450, at or past
+        !     QTRMV_BLOCK_MIN / XTRMV_BLOCK_MIN = 320 — the kind16 upper
+        !     no-transpose row-block path, which c12e9ae fixed under a short
+        !     team and which no case reached while the draw stopped at 192;
+        !   - mod(ic, 64) == 32: 500..530 instead, because the
+        !     epblas-openblas port clamps the team to 2 below n = 500.
+        ! The block path is taken only for uplo = U, trans = N, so the odd
+        ! salted cases (ic = 8, 24, 40, ...) pin that pair below: the
+        ! 50-case short-team run then reaches it three times whatever the
+        ! seed, instead of with probability 1/6 per salted case.
+        n = rand_size_salted_degen(ic, 2, 1, 96, 320, 450)
+        if (mod(ic, 16) == 4) n = rand_int_log(128, 319)
+        if (mod(ic, 64) == 32) n = rand_int_log(500, 530)
         tol = max(10.0_rk, 4.0_rk * real(n, rk)) * eps
         call random_number(u); if (u < 0.5_8) then; uplo = 'L'; else; uplo = 'U'; end if
         call random_number(u)
@@ -44,6 +57,7 @@ program fuzz_${routine}$
         else if (u < 2.0_8/3.0_8) then; trans = 'T'
         else; trans = 'C'
         end if
+        if (mod(ic, 16) == 8) then; uplo = 'U'; trans = 'N'; end if
         call random_number(u); if (u < 0.5_8) then; diag = 'N'; else; diag = 'U'; end if
         lda = n + rand_pad(); if (lda < 1) lda = 1
         incx = rand_incx(); lenx = vec_len(n, incx)
