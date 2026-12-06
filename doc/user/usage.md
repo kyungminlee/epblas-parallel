@@ -44,15 +44,19 @@ its own link interface — so a `LANGUAGES C` or `LANGUAGES Fortran` project
 links it without enabling `CXX`. Enabling `CXX` is not required and does not
 change what you get.
 
-What `::mwblas` does need is its own dependencies: multifloats (>= v0.11.1 if
-you have no `CXX` enabled) and an OpenMP runtime. If either fails to resolve,
+What `::mwblas` does need is its own dependencies: multifloats and an OpenMP
+runtime. multifloats is not part of this package's install tree or tarballs —
+install it separately and put its prefix on `CMAKE_PREFIX_PATH` — and it must
+be at least the release this package was built against (v0.11.1 for the
+current tarballs; the STATUS line names the required version when yours is
+older). If either fails to resolve,
 `find_package(epblas-parallel REQUIRED)` still succeeds — you get a STATUS line
 naming what was missing, only `::mwblas` goes away, and `::eyblas` /
-`::qxblas` are unaffected. The usual cause is multifloats itself: its Config
-selects the installed archive by compiler tag when it was built with LTO, so a
-mismatched compiler, or a multifloats older than v0.11.1 consumed without
-`CXX`, lands here. Installing multifloats with `-DMULTIFLOATS_USE_LTO=OFF`
-resolves both.
+`::qxblas` are unaffected. The usual cause is multifloats itself: it is not on
+`CMAKE_PREFIX_PATH`, it is older than required, or its Config — which selects
+the installed archive by compiler tag when it was built with LTO — has no
+archive for your compiler. Installing multifloats with
+`-DMULTIFLOATS_USE_LTO=OFF` resolves the last one.
 
 Four complete, buildable consumers ship in the repo — `example/` (C),
 `example/fortran/` (Fortran), `example/cxx/` (C + CXX), and

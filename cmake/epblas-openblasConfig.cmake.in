@@ -89,13 +89,44 @@ if(@EPBLAS_OPENBLAS_REQUIRES_CXX@)
         list(APPEND _epblas_openblas_cxx_missing "OpenMP")
     endif()
 
-    foreach(_epblas_openblas_pkg @EPBLAS_OPENBLAS_CXX_PACKAGES@)
-        find_package(${_epblas_openblas_pkg} QUIET)
-        if(NOT ${_epblas_openblas_pkg}_FOUND)
-            list(APPEND _epblas_openblas_cxx_missing ${_epblas_openblas_pkg})
+    # multifloats, at least the one this package was built against: the CMake
+    # package (C-ABI) version through find_package(), the release version out
+    # of <multifloats/version.h>. Derivation in epblas-parallelConfig.cmake.in.
+    find_package(multifloats @EPBLAS_MULTIFLOATS_PACKAGE_VERSION@ QUIET)
+    if(NOT multifloats_FOUND)
+        if(multifloats_CONSIDERED_VERSIONS)
+            list(JOIN multifloats_CONSIDERED_VERSIONS "/" _epblas_openblas_mf_seen)
+            list(APPEND _epblas_openblas_cxx_missing
+                "multifloats, CMake package version @EPBLAS_MULTIFLOATS_PACKAGE_VERSION@ (candidate seen and not accepted: ${_epblas_openblas_mf_seen})")
+            unset(_epblas_openblas_mf_seen)
+        else()
+            list(APPEND _epblas_openblas_cxx_missing "multifloats")
         endif()
-    endforeach()
-    unset(_epblas_openblas_pkg)
+    elseif(NOT "@EPBLAS_MULTIFLOATS_RELEASE_VERSION@" STREQUAL "")
+        set(_epblas_openblas_mf_release "")
+        get_target_property(_epblas_openblas_mf_dirs
+            multifloats::multifloats INTERFACE_INCLUDE_DIRECTORIES)
+        foreach(_epblas_openblas_mf_dir IN LISTS _epblas_openblas_mf_dirs)
+            if(EXISTS "${_epblas_openblas_mf_dir}/multifloats/version.h")
+                file(STRINGS "${_epblas_openblas_mf_dir}/multifloats/version.h"
+                    _epblas_openblas_mf_release LIMIT_COUNT 1
+                    REGEX "^#define[ \t]+MULTIFLOATS_VERSION_STRING[ \t]+\"[0-9]")
+                string(REGEX REPLACE "^[^\"]*\"([0-9.]+).*$" "\\1"
+                    _epblas_openblas_mf_release "${_epblas_openblas_mf_release}")
+                break()
+            endif()
+        endforeach()
+        if(_epblas_openblas_mf_release STREQUAL "")
+            list(APPEND _epblas_openblas_cxx_missing
+                "multifloats >= @EPBLAS_MULTIFLOATS_RELEASE_VERSION@ (the one at ${multifloats_DIR} has no readable multifloats/version.h)")
+        elseif(_epblas_openblas_mf_release VERSION_LESS "@EPBLAS_MULTIFLOATS_RELEASE_VERSION@")
+            list(APPEND _epblas_openblas_cxx_missing
+                "multifloats >= @EPBLAS_MULTIFLOATS_RELEASE_VERSION@ (the one at ${multifloats_DIR} is ${_epblas_openblas_mf_release})")
+        endif()
+        unset(_epblas_openblas_mf_release)
+        unset(_epblas_openblas_mf_dirs)
+        unset(_epblas_openblas_mf_dir)
+    endif()
 
     if(_epblas_openblas_cxx_missing)
         list(JOIN _epblas_openblas_cxx_missing ", " _epblas_openblas_cxx_missing_str)

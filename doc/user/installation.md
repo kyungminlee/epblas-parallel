@@ -46,5 +46,21 @@ Installs both packages under the prefix:
 - the per-target overlay archives, the composite INTERFACE targets, and the
   OpenBLAS-derived reference archives under `lib/`.
 
+`multifloats` is not installed. The build fetches and compiles it to build the
+`mw` archives, and stops there: neither `cmake --install` nor a release tarball
+puts a multifloats header, archive or CMake package under the prefix. The
+`mw` targets link `multifloats::multifloats`, so to use them install
+[multifloats](https://github.com/kyungminlee/multifloats) yourself and add its
+prefix to `CMAKE_PREFIX_PATH` next to this one:
+
+```bash
+cmake -S my-project -B build -DCMAKE_PREFIX_PATH="/opt/epblas;/opt/multifloats"
+```
+
+It has to be at least the multifloats release this package was built against
+(v0.11.1 for the current release tarballs). Without it, or with an older one,
+`find_package(epblas-parallel)` still succeeds and the `ey` / `qx` targets
+work; only the `mw` targets are missing — see [usage.md](usage.md).
+
 There is no version constraint on `eplinalg` — see
 [usage.md](usage.md) for how the drop-in replacement relates to the baseline.

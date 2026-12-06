@@ -98,10 +98,12 @@ endif()
 # CXX not being enabled at all, never to "package not found".
 #
 # This is not a hypothetical: multifloats' own Config matches on the consumer's
-# C++ compiler tag when the bundled build used LTO, so a consumer compiling
-# with a different C++ compiler lands here and would otherwise lose ey/qx as
-# collateral. (Such a consumer wants a non-LTO multifloats,
-# -DMULTIFLOATS_USE_LTO=OFF.)
+# compiler tag when it was built with LTO (its default), so a consumer compiling
+# with a different compiler than the multifloats on their prefix path lands
+# here and would otherwise lose ey/qx as collateral. (Such a consumer wants a
+# non-LTO multifloats, -DMULTIFLOATS_USE_LTO=OFF.) And since this package does
+# not install multifloats, "none on the prefix path at all" is an ordinary
+# state of a fresh install, not an error.
 if(@EPBLAS_PARALLEL_REQUIRES_CXX@)
     set(_epblas_parallel_cxx_missing "")
 
@@ -126,9 +128,27 @@ if(@EPBLAS_PARALLEL_REQUIRES_CXX@)
     endif()
 
     # mwblas_parallel PUBLIC-links multifloats::multifloats; the IMPORTED
-    # target must exist on the consumer side. A from-source install puts
-    # multifloats alongside this package by default; the release tarballs
-    # omit it, so a tarball consumer supplies it on CMAKE_PREFIX_PATH.
+    # target must exist on the consumer side. This package does not install
+    # multifloats — not from source, not in the release tarballs — so the
+    # consumer supplies one on CMAKE_PREFIX_PATH.
+    #
+    # It has to be at least the multifloats this package was built against.
+    # That floor is on two axes, because multifloats has two version numbers:
+    #
+    #   * its CMake package version is the C-ABI number (N.0.0, COMPATIBILITY
+    #     SameMajorVersion), and that is all find_package() can compare. So the
+    #     version argument below is the built-against ABI, and it is an exact
+    #     requirement on the major by multifloats' own policy: an older ABI is
+    #     too old, a newer one is a break.
+    #   * its release number (0.11.1 ...) is what "at least as new as the build"
+    #     really means, and the package version says nothing about it — many
+    #     releases share one ABI number. It is read out of the installed
+    #     <multifloats/version.h> and compared here. A multifloats too old to
+    #     ship that header is treated as older than the build.
+    #
+    # Both values are baked in at this package's configure time; an empty one
+    # (the build could not determine it) switches that half of the check off.
+    # Failing either is the same soft outcome as multifloats being absent.
     #
     # A consumer with no CXX enabled reaches here too, and whether it resolves
     # is multifloats' call, not ours: its Config picks the archive by compiler
@@ -137,13 +157,41 @@ if(@EPBLAS_PARALLEL_REQUIRES_CXX@)
     # of the language front end) and then to the portable non-LTO build. Older
     # multifloats keyed the tag on CXX alone and simply misses here — which is
     # a STATUS line and no mw, not a failure.
-    foreach(_epblas_parallel_pkg @EPBLAS_PARALLEL_CXX_PACKAGES@)
-        find_package(${_epblas_parallel_pkg} QUIET)
-        if(NOT ${_epblas_parallel_pkg}_FOUND)
-            list(APPEND _epblas_parallel_cxx_missing ${_epblas_parallel_pkg})
+    find_package(multifloats @EPBLAS_MULTIFLOATS_PACKAGE_VERSION@ QUIET)
+    if(NOT multifloats_FOUND)
+        if(multifloats_CONSIDERED_VERSIONS)
+            list(JOIN multifloats_CONSIDERED_VERSIONS "/" _epblas_parallel_mf_seen)
+            list(APPEND _epblas_parallel_cxx_missing
+                "multifloats, CMake package version @EPBLAS_MULTIFLOATS_PACKAGE_VERSION@ (candidate seen and not accepted: ${_epblas_parallel_mf_seen})")
+            unset(_epblas_parallel_mf_seen)
+        else()
+            list(APPEND _epblas_parallel_cxx_missing "multifloats")
         endif()
-    endforeach()
-    unset(_epblas_parallel_pkg)
+    elseif(NOT "@EPBLAS_MULTIFLOATS_RELEASE_VERSION@" STREQUAL "")
+        set(_epblas_parallel_mf_release "")
+        get_target_property(_epblas_parallel_mf_dirs
+            multifloats::multifloats INTERFACE_INCLUDE_DIRECTORIES)
+        foreach(_epblas_parallel_mf_dir IN LISTS _epblas_parallel_mf_dirs)
+            if(EXISTS "${_epblas_parallel_mf_dir}/multifloats/version.h")
+                file(STRINGS "${_epblas_parallel_mf_dir}/multifloats/version.h"
+                    _epblas_parallel_mf_release LIMIT_COUNT 1
+                    REGEX "^#define[ \t]+MULTIFLOATS_VERSION_STRING[ \t]+\"[0-9]")
+                string(REGEX REPLACE "^[^\"]*\"([0-9.]+).*$" "\\1"
+                    _epblas_parallel_mf_release "${_epblas_parallel_mf_release}")
+                break()
+            endif()
+        endforeach()
+        if(_epblas_parallel_mf_release STREQUAL "")
+            list(APPEND _epblas_parallel_cxx_missing
+                "multifloats >= @EPBLAS_MULTIFLOATS_RELEASE_VERSION@ (the one at ${multifloats_DIR} has no readable multifloats/version.h)")
+        elseif(_epblas_parallel_mf_release VERSION_LESS "@EPBLAS_MULTIFLOATS_RELEASE_VERSION@")
+            list(APPEND _epblas_parallel_cxx_missing
+                "multifloats >= @EPBLAS_MULTIFLOATS_RELEASE_VERSION@ (the one at ${multifloats_DIR} is ${_epblas_parallel_mf_release})")
+        endif()
+        unset(_epblas_parallel_mf_release)
+        unset(_epblas_parallel_mf_dirs)
+        unset(_epblas_parallel_mf_dir)
+    endif()
 
     if(_epblas_parallel_cxx_missing)
         list(JOIN _epblas_parallel_cxx_missing ", " _epblas_parallel_cxx_missing_str)

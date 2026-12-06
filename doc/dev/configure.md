@@ -30,7 +30,7 @@ Override with `-D<option>=<value>` at configure time.
 | `EPBLAS_POSITION_INDEPENDENT_CODE` | `ON` | compile archives `-fPIC`. `OFF` = executable-only static build. |
 | `EPBLAS_BUILD_SHARED` | `OFF` | also emit shared `.so` overlays (forces PIC ON). |
 | `EPBLAS_PARALLEL_BUILD_multifloats` | `ON` | build the `multifloats` target (fetches `multifloats`); `OFF` skips the fetch. |
-| `EPBLAS_PARALLEL_USE_SYSTEM_MULTIFLOATS` | `OFF` | consume `multifloats` via `find_package()` instead of FetchContent (nothing bundled). |
+| `EPBLAS_PARALLEL_USE_SYSTEM_MULTIFLOATS` | `OFF` | consume an installed `multifloats` via `find_package()` instead of fetching and building it. |
 | `EPBLAS_PREFER_IOMP5` | `ON` | use Intel `libiomp5` as the OpenMP runtime when found (GOMP-ABI compatible; hot-team reuse cuts the wakeup tax). |
 | `MULTIFLOATS_DIR` | — | local `multifloats` checkout, bypassing the network fetch. |
 | `EPBLAS_PARALLEL_MARCH` | `native` | value passed to `-march` for the overlay kernels; empty disables the flag. The default is host-specific — set e.g. `sandybridge` (what `release.yml` uses) for an archive that must run on other CPUs. |
@@ -127,5 +127,26 @@ to a consumer with no `CXX` enabled) from
 `MULTIFLOATS_GIT_REPO`. Point `-DMULTIFLOATS_DIR=<path>` at a local checkout to
 build against working changes, or set
 `-DEPBLAS_PARALLEL_USE_SYSTEM_MULTIFLOATS=ON` to consume an installed copy via
-`find_package` (in which case *your* consumers must supply multifloats too — it
-is no longer bundled into our install tree).
+`find_package`.
+
+Whichever of the three supplies it, multifloats is built (or found) and never
+installed: `cmake --install` puts no multifloats file under the prefix, and the
+release tarballs are that install tree. A consumer of the `mw` targets installs
+multifloats separately and puts it on `CMAKE_PREFIX_PATH`; one who does not
+still gets the `ey`/`qx` targets and a STATUS line (see
+[`../user/usage.md`](../user/usage.md)).
+
+The installed Configs require a multifloats at least as new as the one this
+build used. multifloats carries two version numbers and both are recorded at
+configure time and baked into `epblas-{parallel,openblas}Config.cmake`:
+
+| Number | Example | Read from | Enforced by |
+|---|---|---|---|
+| CMake package version (multifloats's ABI version) | `2.0.0` | `multifloatsConfigVersion.cmake` | `find_package(multifloats <version> QUIET)` |
+| release version | `0.11.1` | `VERSION` in the source tree, or the installed `multifloats/version.h` | comparing against the found package's `multifloats/version.h` |
+
+The release version is not what `find_package` compares, which is why the
+Configs check it separately. Both are minimums. multifloats's own version file
+is `SameMajorVersion`, so a multifloats with a different ABI major is turned
+down by multifloats itself. The configure log prints the recorded pair
+(`built against multifloats 0.11.1 (CMake package version 2.0.0)`).

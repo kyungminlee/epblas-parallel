@@ -25,6 +25,20 @@ semantics (minor = feature, patch = fix).
   message, as the kind10 drivers already did.
 
 ### Changed
+- `cmake --install` no longer installs multifloats. Until now a source install
+  put the FetchContent-built multifloats package (headers, LTO archive, CMake
+  package, docs) under the prefix, and the release tarballs removed it again
+  with a `tar --exclude` list. Consumers of the `mw` targets install
+  multifloats themselves and put it on `CMAKE_PREFIX_PATH`, for source
+  installs as for tarballs; without it the `ey`/`qx` targets still work and
+  the `mw` targets are reported unavailable.
+- The installed Configs require a multifloats at least as new as the one the
+  package was built against, on both of multifloats's version numbers: its
+  CMake package version (`2.0.0` today) through `find_package`, and its
+  release version (`0.11.1`) through the found package's
+  `multifloats/version.h`. An older multifloats leaves the `mw` targets
+  unavailable with a STATUS line naming the required version. Previously any
+  multifloats was accepted.
 - The release workflow fails if the tag does not match `VERSION`, and if any
   `multifloats` path survives into a tarball. The unused `tag` dispatch input
   is gone.

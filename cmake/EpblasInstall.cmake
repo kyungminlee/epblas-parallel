@@ -105,14 +105,17 @@ if(_epblas_parallel_install_targets OR _epblas_parallel_cxx_install_targets)
     # flag AND on the consumer having CXX enabled, because only the mw
     # overlay needs any of it. See the comment block at the top of
     # cmake/epblas-parallelConfig.cmake.in.
-    # A list of package NAMES, not a code fragment: the Config resolves them
-    # with find_package(QUIET) so a missing one degrades to "mw unavailable"
-    # rather than failing the package outright.
+    #
+    # The Config resolves multifloats itself, softly (find_package(QUIET)), so
+    # a missing or too-old one degrades to "mw unavailable" rather than
+    # failing the package outright. "Too old" is measured against the two
+    # EPBLAS_MULTIFLOATS_*_VERSION values the root CMakeLists.txt recorded
+    # from the multifloats this build compiled against; the template
+    # substitutes them directly. multifloats is not installed by this project
+    # — nothing below, and nothing anywhere else, has an install rule for it.
     set(EPBLAS_PARALLEL_REQUIRES_CXX FALSE)
-    set(EPBLAS_PARALLEL_CXX_PACKAGES "")
     if(_epblas_parallel_cxx_install_targets)
         set(EPBLAS_PARALLEL_REQUIRES_CXX TRUE)
-        set(EPBLAS_PARALLEL_CXX_PACKAGES "multifloats")
         install(TARGETS ${_epblas_parallel_cxx_install_targets}
             EXPORT epblas-parallelCxxTargets
             ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
@@ -183,13 +186,11 @@ if(_epblas_openblas_install_targets OR _epblas_openblas_cxx_install_targets)
         )
     endif()
 
-    # Package names, resolved softly by the Config — see the epblas-parallel
-    # block above.
+    # multifloats is resolved softly by the Config, against the same
+    # built-against minimum — see the epblas-parallel block above.
     set(EPBLAS_OPENBLAS_REQUIRES_CXX FALSE)
-    set(EPBLAS_OPENBLAS_CXX_PACKAGES "")
     if(_epblas_openblas_cxx_install_targets)
         set(EPBLAS_OPENBLAS_REQUIRES_CXX TRUE)
-        set(EPBLAS_OPENBLAS_CXX_PACKAGES "multifloats")
         install(TARGETS ${_epblas_openblas_cxx_install_targets}
             EXPORT epblas-openblasCxxTargets
             ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}

@@ -118,7 +118,7 @@ set(EPBLAS_PARALLEL_PREFIX_multifloats  mw)
 # eplinalg per-target package is only checked later, before the test
 # subdirs (see EPBLAS_PARALLEL_TESTABLE_TARGETS below).
 option(EPBLAS_PARALLEL_BUILD_multifloats
-    "Build the multifloats overlay target (pulls multifloats via FetchContent)" ON)
+    "Build the multifloats overlay target (pulls multifloats via FetchContent; it is built, never installed)" ON)
 set(EPBLAS_PARALLEL_BUILT_TARGETS "")
 foreach(_target IN LISTS EPBLAS_PARALLEL_KNOWN_TARGETS)
     if("${_target}" STREQUAL "multifloats" AND NOT EPBLAS_PARALLEL_BUILD_multifloats)
@@ -147,22 +147,79 @@ endif()
 #
 # Two paths into the build, picked by EPBLAS_PARALLEL_USE_SYSTEM_MULTIFLOATS:
 #
-#   OFF (default) — fetch + build from source (the original behavior).
-#     Either point -DMULTIFLOATS_DIR at a local checkout, or fall
-#     through to FetchContent at the pinned tag. The resulting archive
-#     + headers + multifloatsConfig.cmake are bundled into our install
-#     tree by `cmake --install`; the release workflow strips them from
-#     the published tarballs (release.yml, Package step).
+#   OFF (default) — fetch + build from source. Either point
+#     -DMULTIFLOATS_DIR at a local checkout, or fall through to
+#     FetchContent at the pinned tag.
 #
 #   ON — `find_package(multifloats CONFIG REQUIRED)` consumes an
-#     already-installed multifloats. We do NOT bundle it; the consumer
-#     of our release tarball must provide multifloats on their own
-#     CMAKE_PREFIX_PATH at find_package(epblas-parallel) time. Use
-#     this when CI / a host install already provides multifloats and
-#     re-fetching it is wasted work.
+#     already-installed multifloats. Use this when CI / a host install
+#     already provides multifloats and re-fetching it is wasted work.
+#
+# Neither path installs multifloats. It is an external package with its own
+# releases and its own install; `cmake --install` of this project writes this
+# project's files and nothing else, so the install tree and the release
+# tarballs (packed from it unfiltered) carry no multifloats archive, header or
+# CMake package. Whoever consumes the mw targets from an install puts a
+# multifloats of their own on CMAKE_PREFIX_PATH; the installed Configs resolve
+# it softly, so without one the mw targets are absent and ey/qx still work.
+#
+# Both paths record which multifloats this build compiled against, for the
+# installed Configs to demand as a minimum (cmake/epblas-*Config.cmake.in):
+#
+#   EPBLAS_MULTIFLOATS_PACKAGE_VERSION — the version multifloats' own
+#     ConfigVersion file publishes, i.e. the only one find_package() can
+#     compare. That is NOT the release number: multifloats versions its CMake
+#     package on the C-ABI axis (`MULTIFLOATS_ABI_VERSION`.0.0, e.g. 2.0.0,
+#     COMPATIBILITY SameMajorVersion), so `find_package(multifloats 0.11.1)`
+#     would be refused by every multifloats in existence.
+#   EPBLAS_MULTIFLOATS_RELEASE_VERSION — the release number (0.11.1), which is
+#     the axis a "built against vX, needs >= vX" floor is actually about. The
+#     package version cannot express it (the ABI number moves far more rarely
+#     than the release number), so the Configs read it from the installed
+#     <multifloats/version.h> instead.
 option(EPBLAS_PARALLEL_USE_SYSTEM_MULTIFLOATS
     "Consume multifloats via find_package() instead of FetchContent"
     OFF)
+
+# Either one left empty means that half of the floor is not enforced; the
+# install still works, so it is a WARNING here rather than an error.
+set(EPBLAS_MULTIFLOATS_PACKAGE_VERSION "")
+set(EPBLAS_MULTIFLOATS_RELEASE_VERSION "")
+
+# Release version out of an installed or generated <multifloats/version.h>,
+# searched for under each directory given. The installed Configs carry the
+# same few lines (they run on the consumer's machine and cannot include this).
+function(_epblas_multifloats_release_from_header _out)
+    set(_release "")
+    foreach(_dir IN LISTS ARGN)
+        if(EXISTS "${_dir}/multifloats/version.h")
+            file(STRINGS "${_dir}/multifloats/version.h" _release
+                LIMIT_COUNT 1
+                REGEX "^#define[ \t]+MULTIFLOATS_VERSION_STRING[ \t]+\"[0-9]")
+            string(REGEX REPLACE "^[^\"]*\"([0-9.]+).*$" "\\1" _release "${_release}")
+            break()
+        endif()
+    endforeach()
+    set(${_out} "${_release}" PARENT_SCOPE)
+endfunction()
+
+function(_epblas_report_multifloats_versions)
+    if(EPBLAS_MULTIFLOATS_PACKAGE_VERSION STREQUAL "" OR
+       EPBLAS_MULTIFLOATS_RELEASE_VERSION STREQUAL "")
+        message(WARNING
+            "epblas-parallel: could not determine the multifloats version this "
+            "build compiles against (package version "
+            "'${EPBLAS_MULTIFLOATS_PACKAGE_VERSION}', release "
+            "'${EPBLAS_MULTIFLOATS_RELEASE_VERSION}'). The installed Configs "
+            "will not enforce the empty one as a minimum.")
+    else()
+        message(STATUS
+            "epblas-parallel: built against multifloats "
+            "${EPBLAS_MULTIFLOATS_RELEASE_VERSION} (CMake package version "
+            "${EPBLAS_MULTIFLOATS_PACKAGE_VERSION}) — the installed Configs "
+            "require at least that")
+    endif()
+endfunction()
 
 # OFF path. Wrapped in a function so the BUILD_TESTING /
 # MULTIFLOATS_BUILD_BENCH overrides stay function-scoped — a plain
@@ -174,6 +231,7 @@ function(_epblas_add_multifloats_subdir)
     set(MULTIFLOATS_BUILD_BENCH OFF)
     if(DEFINED MULTIFLOATS_DIR)
         message(STATUS "epblas-parallel: using local multifloats: ${MULTIFLOATS_DIR}")
+        set(_mf_source_dir "${MULTIFLOATS_DIR}")
         add_subdirectory(${MULTIFLOATS_DIR}
             ${CMAKE_CURRENT_BINARY_DIR}/_mf EXCLUDE_FROM_ALL)
     else()
@@ -191,8 +249,9 @@ function(_epblas_add_multifloats_subdir)
             CACHE STRING "Git tag/branch/commit for multifloats (>= v0.11.1 for mw without CXX; >= v0.8.1 otherwise)")
         message(STATUS "epblas-parallel: fetching multifloats from ${MULTIFLOATS_GIT_REPO} (${MULTIFLOATS_GIT_TAG})")
         # Both branches must end with multifloats added at
-        # ${CMAKE_CURRENT_BINARY_DIR}/_mf and EXCLUDE_FROM_ALL — the
-        # install(SCRIPT ...) below reaches into that binary dir by path.
+        # ${CMAKE_CURRENT_BINARY_DIR}/_mf and EXCLUDE_FROM_ALL — the version
+        # bookkeeping below reads that binary dir by path, and EXCLUDE_FROM_ALL
+        # is what keeps multifloats' install rules out of our install.
         #
         # CMake 3.28 gained EXCLUDE_FROM_ALL on FetchContent_Declare, which is
         # what lets FetchContent_MakeAvailable do the whole job. Below that we
@@ -219,26 +278,61 @@ function(_epblas_add_multifloats_subdir)
                 ${multifloats_fetch_SOURCE_DIR}
                 ${CMAKE_CURRENT_BINARY_DIR}/_mf EXCLUDE_FROM_ALL)
         endif()
+        set(_mf_source_dir "${multifloats_fetch_SOURCE_DIR}")
     endif()
 
-    # add_subdirectory(... EXCLUDE_FROM_ALL) excludes multifloats from
-    # the default build (good — keeps its tests/benches and the
-    # Fortran-bindings multifloatsf out of `make all`) but also drops
-    # the subdir's `cmake_install.cmake` from the parent install
-    # script, which would leave consumers with a broken
-    # `find_package(multifloats)` that mwblas_parallel's
-    # INTERFACE_LINK_LIBRARIES depends on. Re-chain just the C/C++
-    # library's install script — the multifloats library archive +
-    # headers + multifloatsConfig.cmake land in our install tree, while
-    # the Fortran sibling (multifloatsf) and tests/benches stay out.
-    install(SCRIPT ${CMAKE_CURRENT_BINARY_DIR}/_mf/src/cmake_install.cmake)
+    # EXCLUDE_FROM_ALL does two things here, and both are wanted. It keeps
+    # multifloats' tests, benches and Fortran bindings (multifloatsf) out of
+    # `make all` — the `multifloats` archive itself still builds, as a link
+    # dependency of the mw kernels. And it drops the subdirectory's
+    # cmake_install.cmake from our install script, so `cmake --install` does
+    # not install multifloats. That second effect used to be undone on purpose
+    # (an install(SCRIPT) re-chained _mf/src/cmake_install.cmake to bundle the
+    # archive, headers and CMake package); the release tarballs then had to
+    # strip the bundle back out with a hand-kept exclude list that mirrored
+    # multifloats' install layout. Do not re-add it: see the block comment
+    # above EPBLAS_PARALLEL_USE_SYSTEM_MULTIFLOATS for who supplies
+    # multifloats instead.
+
+    # What the installed Configs will demand as a minimum. The package version
+    # is read back from the ConfigVersion file multifloats just generated — by
+    # construction the number find_package() will see from an install of this
+    # exact source — and the release version from its VERSION file, the single
+    # source of truth multifloats itself configures from.
+    set(_mf_package_version "")
+    set(_mf_version_file
+        "${CMAKE_CURRENT_BINARY_DIR}/_mf/src/multifloatsConfigVersion.cmake")
+    if(EXISTS "${_mf_version_file}")
+        file(STRINGS "${_mf_version_file}" _mf_package_version
+            LIMIT_COUNT 1 REGEX "^set\\(PACKAGE_VERSION \"[0-9]")
+        string(REGEX REPLACE "^[^\"]*\"([0-9.]+).*$" "\\1"
+            _mf_package_version "${_mf_package_version}")
+    endif()
+    set(_mf_release_version "")
+    if(EXISTS "${_mf_source_dir}/VERSION")
+        file(STRINGS "${_mf_source_dir}/VERSION" _mf_release_version
+            LIMIT_COUNT 1 REGEX "^[0-9]+\\.[0-9]+\\.[0-9]+")
+        string(REGEX MATCH "^[0-9]+\\.[0-9]+\\.[0-9]+"
+            _mf_release_version "${_mf_release_version}")
+    endif()
+    set(EPBLAS_MULTIFLOATS_PACKAGE_VERSION "${_mf_package_version}" PARENT_SCOPE)
+    set(EPBLAS_MULTIFLOATS_RELEASE_VERSION "${_mf_release_version}" PARENT_SCOPE)
 endfunction()
 
 # ON path.
 function(_epblas_use_system_multifloats)
     find_package(multifloats CONFIG REQUIRED)
     message(STATUS "epblas-parallel: using system multifloats "
-                   "(${multifloats_DIR}) — no bundled copy in the install tree")
+                   "(${multifloats_DIR})")
+
+    # Same two numbers the subdirectory path records, from the other end: the
+    # package version is what find_package() just matched, the release version
+    # comes out of the installed version header.
+    get_target_property(_mf_include_dirs
+        multifloats::multifloats INTERFACE_INCLUDE_DIRECTORIES)
+    _epblas_multifloats_release_from_header(_mf_release_version ${_mf_include_dirs})
+    set(EPBLAS_MULTIFLOATS_PACKAGE_VERSION "${multifloats_VERSION}" PARENT_SCOPE)
+    set(EPBLAS_MULTIFLOATS_RELEASE_VERSION "${_mf_release_version}" PARENT_SCOPE)
 
     # find_package's IMPORTED target is directory-scoped by default and
     # would be invisible to src/epblas-parallel/multifloats/CMakeLists.txt
@@ -297,6 +391,7 @@ if("multifloats" IN_LIST EPBLAS_PARALLEL_BUILT_TARGETS)
     else()
         _epblas_add_multifloats_subdir()
     endif()
+    _epblas_report_multifloats_versions()
 endif()
 
 add_subdirectory(src/epblas-parallel)
