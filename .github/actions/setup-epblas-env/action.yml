@@ -46,8 +46,8 @@ runs:
         sudo apt-get install -y ${{ inputs.compiler-packages }}
 
     - name: Install fypp
-      # multifloats's overlay kernels are emitted from .fypp templates, and
-      # the overlay test drivers are .fypp-templated Fortran — so fypp is
-      # needed both for production multifloats builds and for test slots.
+      # The overlay test drivers are .fypp-templated Fortran; the production
+      # sources use no .fypp, so only BUILD_TESTING slots need fypp. It is
+      # installed on every slot to keep one provisioning path.
       shell: bash
       run: pipx install fypp

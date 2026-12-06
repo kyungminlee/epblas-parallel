@@ -126,8 +126,9 @@ if(@EPBLAS_PARALLEL_REQUIRES_CXX@)
     endif()
 
     # mwblas_parallel PUBLIC-links multifloats::multifloats; the IMPORTED
-    # target must exist on the consumer side. multifloats is installed
-    # alongside this package by default.
+    # target must exist on the consumer side. A from-source install puts
+    # multifloats alongside this package by default; the release tarballs
+    # omit it, so a tarball consumer supplies it on CMAKE_PREFIX_PATH.
     #
     # A consumer with no CXX enabled reaches here too, and whether it resolves
     # is multifloats' call, not ours: its Config picks the archive by compiler

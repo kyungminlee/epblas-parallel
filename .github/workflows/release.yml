@@ -6,9 +6,6 @@ on:
       - 'v*'
   workflow_dispatch:
     inputs:
-      tag:
-        description: 'Version tag (e.g. v0.1.0)'
-        required: false
       eplinalg_tag:
         description: 'eplinalg release tag for the test slot (overrides the pinned default)'
         required: false
@@ -56,6 +53,18 @@ jobs:
 
     steps:
       - uses: actions/checkout@v6
+
+      # The combined archive is named after the tag while the build, version.h
+      # and the package ConfigVersion read the VERSION file, so a tag that
+      # differs from VERSION would publish a mislabelled package. Tag refs
+      # only: a workflow_dispatch run from a branch has no tag to compare.
+      - name: Check tag matches VERSION
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          if [ "v$(cat VERSION)" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match VERSION $(cat VERSION)"
+            exit 1
+          fi
 
       # Toolchain provisioning (GCC, fypp) is shared verbatim with ci.yml
       # via this composite action — edit
@@ -145,6 +154,13 @@ jobs:
             --exclude='./lib/cmake/multifloats' \
             --exclude='./share/doc/multifloats' \
             .
+          # The exclude list mirrors multifloats's install layout, so check
+          # it: no multifloats path may survive into the tarball.
+          LISTING=$(tar tzf "${{ github.workspace }}/${ARCHIVE}.tar.gz")
+          if grep -i multifloats <<<"${LISTING}"; then
+            echo "::error::multifloats files leaked into ${ARCHIVE}.tar.gz - extend the --exclude list"
+            exit 1
+          fi
           echo "ARCHIVE=${ARCHIVE}" >> $GITHUB_ENV
 
       - name: Upload build artifact
@@ -258,7 +274,7 @@ jobs:
             ### Installation
 
             ```bash
-            tar xzf epblas-parallel-v${VERSION}-linux-x86_64.tar.gz -C /usr/local
+            tar xzf epblas-parallel-${{ github.ref_name }}-linux-x86_64.tar.gz -C /usr/local
             ```
 
             Consumers reach the overlay via

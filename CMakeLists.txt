@@ -151,7 +151,8 @@ endif()
 #     Either point -DMULTIFLOATS_DIR at a local checkout, or fall
 #     through to FetchContent at the pinned tag. The resulting archive
 #     + headers + multifloatsConfig.cmake are bundled into our install
-#     tree so the release tarball is self-contained.
+#     tree by `cmake --install`; the release workflow strips them from
+#     the published tarballs (release.yml, Package step).
 #
 #   ON — `find_package(multifloats CONFIG REQUIRED)` consumes an
 #     already-installed multifloats. We do NOT bundle it; the consumer
