@@ -17,7 +17,7 @@ declarations. This guard strips comments and string/char literals, then flags an
 remaining bare `int` token. Run standalone or via ctest
 (epblas_parallel_int_boundary_guard). Exit 0 = clean, 1 = violation.
 
-Three checks, because each earlier one alone had a blind spot. A call site that
+Four checks, because each earlier one alone had a blind spot. A call site that
 wrote
 
     ptrdiff_t tid = omp_get_thread_num();
@@ -43,6 +43,12 @@ delivered team size (num_threads, raw or wrapper) so the partition can match the
 team it actually got. It scans BOTH src/epblas-parallel/ and src/epblas-openblas/
 — the reference tree keeps raw omp spellings by design, so checks 1–2 do not
 apply there, but the short-team defect class does.
+
+The third check has its own blind spot: one `omp for` anywhere clears the whole
+region. kind16 trmv had three arms in one region, two worksharing and one
+walking `rng[tid] .. rng[tid + 1]` by hand over a table cut for the requested
+team, and read clean. The fourth check flags that walk itself — see
+check_manual_walk.
 """
 import re
 import sys
@@ -168,6 +174,62 @@ def strip_noise(text: str) -> str:
     return "".join(out)
 
 
+# --- check 4: a hand-indexed partition walk hiding behind a sibling omp for --
+#
+# Check 3 clears a region as soon as it contains one `omp for`. That is too
+# generous when the region has several arms and only some of them workshare:
+# kind16 trmv walked `for (j = rng[tid]; j < rng[tid + 1]; ++j)` by hand in one
+# arm, with rng[] cut for the requested team, beside two arms that used
+# `omp for`. So: inside a bare region, a for-loop bounded by a table indexed
+# with the thread id is a violation unless that region reads the delivered
+# team size (the only thing such a table can legitimately be cut by).
+TID_VAR = re.compile(
+    r"([A-Za-z_]\w*)\s*=\s*(?:\([^()]*\)\s*)?(?:omp_get|blas_omp)_thread_num\s*\(")
+
+
+def manual_partition_walk(body: str):
+    """Offset of the first for-loop in `body` whose bounds are table[tid] and
+    table[tid + 1] for a thread-id variable (or direct call), else None."""
+    tids = set(TID_VAR.findall(body))
+    alts = [re.escape(t) for t in sorted(tids)]
+    alts.append(r"(?:omp_get|blas_omp)_thread_num\s*\(\s*\)")
+    tid = "(?:" + "|".join(alts) + ")"
+    walk = re.compile(
+        r"\bfor\s*\([^;{}]*=\s*([A-Za-z_]\w*)\s*\[\s*" + tid + r"\s*\]\s*;"
+        r"[^;{}]*\b\1\s*\[\s*" + tid + r"\s*\+\s*1\s*\]")
+    m = walk.search(body)
+    return None if m is None else m.start()
+
+
+def check_manual_walk(src_root: pathlib.Path, repo_root: pathlib.Path,
+                      trees=None) -> bool:
+    """Check 4. Returns True if any bare-parallel region walks a tid-indexed
+    partition table by hand without reading the delivered team size."""
+    bad = False
+    for tree in (trees or SHORTTEAM_ROOTS):
+        for f in sorted((src_root / tree).rglob("*")):
+            if f.suffix not in (".c", ".cpp", ".h", ".hpp"):
+                continue
+            rel = f.relative_to(repo_root)
+            code = strip_noise(f.read_text())
+            pos = 0
+            while True:
+                m = BARE_PARALLEL.search(code, pos)
+                if m is None:
+                    break
+                body_start = m.end()
+                body, pos = region_body(code, m.end())
+                off = manual_partition_walk(body)
+                if off is not None and not DELIVERED.search(body):
+                    bad = True
+                    at = code.find(body, body_start) + off
+                    lineno = code.count("\n", 0, at) + 1
+                    print(f"VIOLATION: hand-indexed partition walk in {rel}:{lineno}")
+                    print("    for-loop bounded by table[tid]..table[tid + 1] in a")
+                    print("    region that never reads the delivered team size")
+    return bad
+
+
 def check_shortteam(src_root: pathlib.Path, repo_root: pathlib.Path) -> bool:
     """Check 3. Returns True if any bare-parallel region indexes by thread id
     without worksharing and without reading the delivered team size."""
@@ -244,11 +306,22 @@ def main() -> int:
         print("      (every slice executes for any delivered team size), or size the")
         print("      partition by the DELIVERED team read inside the region:")
         print("          blas_omp_num_threads() / omp_get_num_threads().")
-    if bare_int or raw_omp or shortteam:
+    manual_walk = check_manual_walk(ROOT / "src", ROOT)
+    if manual_walk:
+        print()
+        print("FAIL: a table indexed by the thread id was cut for some team size,")
+        print("      and nothing in this region shows it was the delivered one. An")
+        print("      `omp for` in a sibling arm does not cover this arm. Workshare")
+        print("      over the slice index instead:")
+        print("          #pragma omp for schedule(static, 1)")
+        print("          for (b = 0; b < nparts; ++b)")
+        print("              for (j = rng[b]; j < rng[b + 1]; ++j) { ... }")
+    if bare_int or raw_omp or shortteam or manual_walk:
         return 1
     print("OK: no bare 'int' and no raw omp_get_*() in kind10/ kind16/ multifloats/")
     print("    (boundary-only rule holds); no tid-indexed bare parallel region in")
-    print("    src/epblas-parallel/ or src/epblas-openblas/ (short-team rule holds).")
+    print("    src/epblas-parallel/ or src/epblas-openblas/, and no hand-indexed")
+    print("    partition walk beside an omp for (short-team rules hold).")
     return 0
 
 
