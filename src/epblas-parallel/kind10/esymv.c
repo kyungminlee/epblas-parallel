@@ -13,6 +13,7 @@
 #include <stddef.h>
 #include "../common/blas_char.h"
 #include <stdlib.h>
+#include "../common/blas_alloc.h"
 #include <ctype.h>
 #include "../common/epblas_facade.h"
 #include "../common/blas_omp.h"
@@ -43,25 +44,6 @@ TR esymv_axpydot(ptrdiff_t k_lo, ptrdiff_t k_hi, TR temp1,
         const TR a = acol[k];
         y[k]  += temp1 * a;
         temp2 += a * x[k];
-    }
-    return temp2;
-}
-
-/* Strided twin of esymv_axpydot: A walked contiguously (ak[k]), x/y by stride.
- * Same noinline rationale — keeps ak[k] x87-resident in the general-stride
- * fallback. ix/iy carry the running strided indices; bit-identical to the
- * inline strided two-pass form. */
-__attribute__((noinline)) static
-TR esymv_axpydot_strided(ptrdiff_t cnt, TR temp1, const TR *restrict ak,
-                        const TR *restrict x, ptrdiff_t incx, ptrdiff_t ix,
-                        TR *restrict y, ptrdiff_t incy, ptrdiff_t iy)
-{
-    TR temp2 = 0.0L;
-    for (ptrdiff_t k = 0; k < cnt; ++k) {
-        const TR a = ak[k];
-        y[iy] += temp1 * a;
-        temp2 += a * x[ix];
-        ix += incx; iy += incy;
     }
     return temp2;
 }
@@ -165,49 +147,46 @@ static void esymv_core(
              * schedule(static, 1) interleaves columns across threads to
              * balance the triangular work (per-column work is linear in
              * (N - j) for L, j for U). */
-            TR *y_priv_all = (TR *)calloc((size_t)nthreads * (size_t)n, sizeof(TR));
-            if (y_priv_all) {
+            TR *y_priv_all = (TR *)blas_scratch_acquire_zeroed((size_t)nthreads * (size_t)n, sizeof(TR));
 #ifdef _OPENMP
-                #pragma omp parallel num_threads(nthreads)
-                {
-                    const ptrdiff_t tid = blas_omp_thread_num();
-                    TR *y_priv = &y_priv_all[(size_t)tid * n];  /* calloc-zeroed */
+            #pragma omp parallel num_threads(nthreads)
+            {
+                const ptrdiff_t tid = blas_omp_thread_num();
+                TR *y_priv = &y_priv_all[(size_t)tid * n];  /* zeroed at acquire */
 
-                    if (UPLO == 'L') {
-                        #pragma omp for schedule(static, 1)
-                        for (ptrdiff_t j = 0; j < n; ++j) {
-                            const TR temp1 = alpha * x[j];
-                            const TR *aj = &A_(0, j);
-                            y_priv[j] += temp1 * aj[j];
-                            const TR temp2 = esymv_axpydot(j + 1, n, temp1, aj, x, y_priv);
-                            y_priv[j] += alpha * temp2;
-                        }
-                    } else {
-                        #pragma omp for schedule(static, 1)
-                        for (ptrdiff_t j = 0; j < n; ++j) {
-                            const TR temp1 = alpha * x[j];
-                            const TR *aj = &A_(0, j);
-                            const TR temp2 = esymv_axpydot(0, j, temp1, aj, x, y_priv);
-                            y_priv[j] += temp1 * aj[j] + alpha * temp2;
-                        }
+                if (UPLO == 'L') {
+                    #pragma omp for schedule(static, 1)
+                    for (ptrdiff_t j = 0; j < n; ++j) {
+                        const TR temp1 = alpha * x[j];
+                        const TR *aj = &A_(0, j);
+                        y_priv[j] += temp1 * aj[j];
+                        const TR temp2 = esymv_axpydot(j + 1, n, temp1, aj, x, y_priv);
+                        y_priv[j] += alpha * temp2;
                     }
-                    /* Implicit barrier at end of the `omp for` ensures
-                     * every thread's y_priv slice is fully written
-                     * before the reduction begins reading. */
-
-                    #pragma omp for schedule(static)
-                    for (ptrdiff_t i = 0; i < n; ++i) {
-                        TR s = zero;
-                        for (ptrdiff_t t = 0; t < nthreads; ++t)
-                            s += y_priv_all[(size_t)t * n + i];
-                        y[i] += s;
+                } else {
+                    #pragma omp for schedule(static, 1)
+                    for (ptrdiff_t j = 0; j < n; ++j) {
+                        const TR temp1 = alpha * x[j];
+                        const TR *aj = &A_(0, j);
+                        const TR temp2 = esymv_axpydot(0, j, temp1, aj, x, y_priv);
+                        y_priv[j] += temp1 * aj[j] + alpha * temp2;
                     }
                 }
-#endif
-                free(y_priv_all);
-                return;
+                /* Implicit barrier at end of the `omp for` ensures
+                 * every thread's y_priv slice is fully written
+                 * before the reduction begins reading. */
+
+                #pragma omp for schedule(static)
+                for (ptrdiff_t i = 0; i < n; ++i) {
+                    TR s = zero;
+                    for (ptrdiff_t t = 0; t < nthreads; ++t)
+                        s += y_priv_all[(size_t)t * n + i];
+                    y[i] += s;
+                }
             }
-            /* aligned_alloc failed — fall through to serial. */
+#endif
+            blas_scratch_release(y_priv_all);
+            return;
         }
         esymv_serial_core(UPLO, n, lda, alpha, a, x, y);
     } else {
@@ -216,11 +195,10 @@ static void esymv_core(
          * OpenBLAS clone and the gfortran reference, neither of which gathers
          * — then scatter y back. The gather/scatter is O(N) against O(N^2)
          * work, so it is free past tiny N. Same column-order accumulation as
-         * the direct strided walk, so bit-identical. Falls back to the direct
-         * strided helper if the scratch allocation fails. */
+         * the direct strided walk, so bit-identical. */
         const ptrdiff_t kx = (incx < 0) ? -(n - 1) * incx : 0;
         const ptrdiff_t ky = (incy < 0) ? -(n - 1) * incy : 0;
-        /* Stack scratch for the common small-N case avoids malloc latency;
+        /* Stack scratch for the common small-N case avoids allocator latency;
          * spill to the heap for large N. */
         /* Exact fit: the gather writes xc[0..n-1] and yc[0..n-1] with
          * yc = stackbuf + n (max offset 2n-1), so the threshold and the
@@ -234,55 +212,22 @@ static void esymv_core(
         if (n <= ESYMV_STACK_N) {
             xc = stackbuf; yc = stackbuf + n;
         } else {
-            heap = (TR *)malloc((size_t)2 * n * sizeof(TR));
-            xc = heap; yc = heap ? heap + n : NULL;
+            heap = (TR *)blas_scratch_acquire((size_t)2 * n * sizeof(TR));
+            xc = heap; yc = heap + n;
         }
-        if (xc && yc) {
-            ptrdiff_t ix = kx, iy = ky;
-            /* Fold beta into the gather: yc := beta*y, one strided y-pass. */
-            if (beta == one) {
-                for (ptrdiff_t k = 0; k < n; ++k) { xc[k] = x[ix]; yc[k] = y[iy]; ix += incx; iy += incy; }
-            } else if (beta == zero) {
-                for (ptrdiff_t k = 0; k < n; ++k) { xc[k] = x[ix]; yc[k] = zero; ix += incx; iy += incy; }
-            } else {
-                for (ptrdiff_t k = 0; k < n; ++k) { xc[k] = x[ix]; yc[k] = beta * y[iy]; ix += incx; iy += incy; }
-            }
-            esymv_serial_core(UPLO, n, lda, alpha, a, xc, yc);
-            iy = ky;
-            for (ptrdiff_t k = 0; k < n; ++k) { y[iy] = yc[k]; iy += incy; }
-            free(heap);
-            return;
-        }
-        free(heap);
-        /* Fallback (alloc failed): the strided path skipped the up-front beta
-         * pre-scale, so apply it now before the direct strided walk. */
-        if (beta != one) {
-            ptrdiff_t iy = ky;
-            if (beta == zero) for (ptrdiff_t i = 0; i < n; ++i) { y[iy] = zero; iy += incy; }
-            else              for (ptrdiff_t i = 0; i < n; ++i) { y[iy] *= beta; iy += incy; }
-        }
-        if (UPLO == 'L') {
-            ptrdiff_t jx = kx, jy = ky;
-            for (ptrdiff_t i = 0; i < n; ++i) {
-                const TR temp1 = alpha * x[jx];
-                y[jy] += temp1 * A_(i, i);
-                const TR temp2 = esymv_axpydot_strided(
-                    n - (i + 1), temp1, &A_(i + 1, i),
-                    x, incx, jx + incx, y, incy, jy + incy);
-                y[jy] += alpha * temp2;
-                jx += incx; jy += incy;
-            }
+        ptrdiff_t ix = kx, iy = ky;
+        /* Fold beta into the gather: yc := beta*y, one strided y-pass. */
+        if (beta == one) {
+            for (ptrdiff_t k = 0; k < n; ++k) { xc[k] = x[ix]; yc[k] = y[iy]; ix += incx; iy += incy; }
+        } else if (beta == zero) {
+            for (ptrdiff_t k = 0; k < n; ++k) { xc[k] = x[ix]; yc[k] = zero; ix += incx; iy += incy; }
         } else {
-            ptrdiff_t jx = kx, jy = ky;
-            for (ptrdiff_t i = 0; i < n; ++i) {
-                const TR temp1 = alpha * x[jx];
-                const TR temp2 = esymv_axpydot_strided(
-                    i, temp1, &A_(0, i),
-                    x, incx, kx, y, incy, ky);
-                y[jy] += temp1 * A_(i, i) + alpha * temp2;
-                jx += incx; jy += incy;
-            }
+            for (ptrdiff_t k = 0; k < n; ++k) { xc[k] = x[ix]; yc[k] = beta * y[iy]; ix += incx; iy += incy; }
         }
+        esymv_serial_core(UPLO, n, lda, alpha, a, xc, yc);
+        iy = ky;
+        for (ptrdiff_t k = 0; k < n; ++k) { y[iy] = yc[k]; iy += incy; }
+        blas_scratch_release(heap);
     }
 }
 

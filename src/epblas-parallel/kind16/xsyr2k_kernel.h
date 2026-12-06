@@ -6,8 +6,7 @@
  *   xsyr2k_serial.c    The pure single-thread symmetric rank-2k update (no
  *                      OpenMP). Owns the fused serial packed-GEMM driver plus
  *                      the internal serial entry `xsyr2k_serial`. Called
- *                      directly by xsyr2k_ as its OOM fallback / nesting
- *                      delegate.
+ *                      directly by xsyr2k_ as its nesting delegate.
  *
  *   xsyr2k_parallel.c  The public Fortran entry `xsyr2k_` — threading only.
  *                      Fans the same pieces across an OpenMP team (two shared

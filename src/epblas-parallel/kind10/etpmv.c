@@ -22,6 +22,7 @@
 #include <ctype.h>
 #ifdef _OPENMP
 #include <stdlib.h>
+#include "../common/blas_alloc.h"
 #include <math.h>
 #include <omp.h>
 #include "../common/blas_omp.h"
@@ -313,20 +314,14 @@ static ptrdiff_t etpmv_omp(bool upper, bool is_t, bool nounit, ptrdiff_t n, ptrd
     if (nthreads <= 1) return 0;
 
     const ptrdiff_t kx = (incx < 0) ? -(n - 1) * (ptrdiff_t)incx : 0;
-    TR *buf_all = (TR *)calloc((size_t)nthreads * (size_t)n, sizeof(TR));
-    ptrdiff_t *range_m = (ptrdiff_t *)malloc((size_t)(nthreads + 1) * sizeof(ptrdiff_t));
+    TR *buf_all = (TR *)blas_scratch_acquire_zeroed((size_t)nthreads * (size_t)n, sizeof(TR));
+    ptrdiff_t *range_m = (ptrdiff_t *)blas_scratch_acquire((size_t)(nthreads + 1) * sizeof(ptrdiff_t));
     TR *xbuf = NULL;
     const TR *xptr = x;
-    if (incx != 1 && buf_all && range_m) {
-        xbuf = (TR *)malloc((size_t)n * sizeof(TR));
-        if (xbuf) {
-            for (ptrdiff_t i = 0; i < n; ++i) xbuf[i] = x[kx + i * incx];
-            xptr = xbuf;
-        }
-    }
-    if (!(buf_all && range_m && (incx == 1 || xbuf))) {
-        free(buf_all); free(range_m); if (xbuf) free(xbuf);
-        return 0;
+    if (incx != 1) {
+        xbuf = (TR *)blas_scratch_acquire((size_t)n * sizeof(TR));
+        for (ptrdiff_t i = 0; i < n; ++i) xbuf[i] = x[kx + i * incx];
+        xptr = xbuf;
     }
 
     tpmv_partition(upper, n, nthreads, range_m);
@@ -334,7 +329,7 @@ static ptrdiff_t etpmv_omp(bool upper, bool is_t, bool nounit, ptrdiff_t n, ptrd
      * blas_omp_thread_num(). num_threads() is a request; when the runtime
      * delivers a smaller team (OMP_DYNAMIC, OMP_THREAD_LIMIT, pool pressure)
      * the omp-for still executes every slice, where tid-indexing left the
-     * absent tids' slices as calloc zeros in the writeback. Slice t keeps slot
+     * absent tids' slices as acquire-time zeros in the writeback. Slice t keeps slot
      * t and the same range_m boundaries, so only which thread runs a slice can
      * vary — results stay bit-identical. See common/blas_omp.h:47. */
     #pragma omp parallel for schedule(static, 1) num_threads(nthreads)
@@ -366,7 +361,7 @@ static ptrdiff_t etpmv_omp(bool upper, bool is_t, bool nounit, ptrdiff_t n, ptrd
     }
     if (incx == 1) for (ptrdiff_t i = 0; i < n; ++i) x[i] = buf_all[i];
     else           for (ptrdiff_t i = 0; i < n; ++i) x[kx + i * incx] = buf_all[i];
-    free(buf_all); free(range_m); if (xbuf) free(xbuf);
+    blas_scratch_release(buf_all); blas_scratch_release(range_m); blas_scratch_release(xbuf);
     return 1;
 }
 #endif /* _OPENMP */

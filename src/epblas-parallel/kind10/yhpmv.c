@@ -20,6 +20,7 @@
 #include "../common/epblas_facade.h"
 #ifdef _OPENMP
 #include <stdlib.h>
+#include "../common/blas_alloc.h"
 #include <math.h>
 #include <omp.h>
 #include "../common/blas_omp.h"
@@ -108,9 +109,8 @@ static void yhpmv_core(
             if (nthreads > YHPMV_MAX_CPUS) nthreads = YHPMV_MAX_CPUS;
             ptrdiff_t range[YHPMV_MAX_CPUS + 1];
             ptrdiff_t num_cpu = yhpmv_partition(UPLO == 'U', n, nthreads, range);
-            TC *buf = (num_cpu > 1)
-                ? (TC *)calloc((size_t)num_cpu * (size_t)n, sizeof(TC)) : NULL;
-            if (buf) {
+            if (num_cpu > 1) {
+                TC *buf = (TC *)blas_scratch_acquire_zeroed((size_t)num_cpu * (size_t)n, sizeof(TC));
                 #pragma omp parallel for schedule(static, 1) num_threads(num_cpu)
                 for (ptrdiff_t t = 0; t < num_cpu; ++t)
                 {
@@ -171,10 +171,9 @@ static void yhpmv_core(
                     }
                     for (ptrdiff_t k = 0; k < n; ++k) y[k] += alpha * target[k];
                 }
-                free(buf);
+                blas_scratch_release(buf);
                 return;
             }
-            free(buf);
         }
 #endif
         if (UPLO == 'U') {

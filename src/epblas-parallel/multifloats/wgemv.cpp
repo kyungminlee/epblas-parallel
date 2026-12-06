@@ -23,6 +23,7 @@
 #include <immintrin.h>
 #endif
 #include "mf_dispatch.h"   /* mf_have_avx2_fma() runtime gate */
+#include "../common/blas_alloc.h"
 #ifdef _OPENMP
 #include <omp.h>
 #include "../common/blas_omp.h"
@@ -123,10 +124,10 @@ static void wgemv_n_contig(std::ptrdiff_t m, std::ptrdiff_t n, TC alpha, const T
     if (mf_have_avx2_fma()) {
     /* Pack y to SoA (4 buffers: re_hi, re_lo, im_hi, im_lo). */
     const std::size_t M_pad = (static_cast<std::size_t>(m) + 3) & ~static_cast<std::size_t>(3);
-    double *y_rh = static_cast<double *>(std::aligned_alloc(32, M_pad * sizeof(double)));
-    double *y_rl = static_cast<double *>(std::aligned_alloc(32, M_pad * sizeof(double)));
-    double *y_ih = static_cast<double *>(std::aligned_alloc(32, M_pad * sizeof(double)));
-    double *y_il = static_cast<double *>(std::aligned_alloc(32, M_pad * sizeof(double)));
+    double *y_rh = static_cast<double *>(blas_scratch_acquire(M_pad * sizeof(double)));
+    double *y_rl = static_cast<double *>(blas_scratch_acquire(M_pad * sizeof(double)));
+    double *y_ih = static_cast<double *>(blas_scratch_acquire(M_pad * sizeof(double)));
+    double *y_il = static_cast<double *>(blas_scratch_acquire(M_pad * sizeof(double)));
     for (std::ptrdiff_t i = 0; i < m; ++i) {
         y_rh[i] = y[i].re.limbs[0];  y_rl[i] = y[i].re.limbs[1];
         y_ih[i] = y[i].im.limbs[0];  y_il[i] = y[i].im.limbs[1];
@@ -156,7 +157,7 @@ static void wgemv_n_contig(std::ptrdiff_t m, std::ptrdiff_t n, TC alpha, const T
         y[i].re.limbs[0] = y_rh[i]; y[i].re.limbs[1] = y_rl[i];
         y[i].im.limbs[0] = y_ih[i]; y[i].im.limbs[1] = y_il[i];
     }
-    std::free(y_rh); std::free(y_rl); std::free(y_ih); std::free(y_il);
+    blas_scratch_release(y_rh); blas_scratch_release(y_rl); blas_scratch_release(y_ih); blas_scratch_release(y_il);
     return;
     }
 #endif
@@ -203,10 +204,10 @@ static void wgemv_t_contig_simd(std::ptrdiff_t m, std::ptrdiff_t n, TC alpha, co
     /* Pre-pack x to SoA; 4-lane cmul/cadd accumulator over i for each j;
      * horizontal-reduce. */
     const std::size_t M_pad = (static_cast<std::size_t>(m) + 3) & ~static_cast<std::size_t>(3);
-    double *x_rh = static_cast<double *>(std::aligned_alloc(32, M_pad * sizeof(double)));
-    double *x_rl = static_cast<double *>(std::aligned_alloc(32, M_pad * sizeof(double)));
-    double *x_ih = static_cast<double *>(std::aligned_alloc(32, M_pad * sizeof(double)));
-    double *x_il = static_cast<double *>(std::aligned_alloc(32, M_pad * sizeof(double)));
+    double *x_rh = static_cast<double *>(blas_scratch_acquire(M_pad * sizeof(double)));
+    double *x_rl = static_cast<double *>(blas_scratch_acquire(M_pad * sizeof(double)));
+    double *x_ih = static_cast<double *>(blas_scratch_acquire(M_pad * sizeof(double)));
+    double *x_il = static_cast<double *>(blas_scratch_acquire(M_pad * sizeof(double)));
     for (std::ptrdiff_t i = 0; i < m; ++i) {
         x_rh[i] = x[i].re.limbs[0]; x_rl[i] = x[i].re.limbs[1];
         x_ih[i] = x[i].im.limbs[0]; x_il[i] = x[i].im.limbs[1];
@@ -268,7 +269,7 @@ static void wgemv_t_contig_simd(std::ptrdiff_t m, std::ptrdiff_t n, TC alpha, co
         }
         y[j] = cadd(y[j], cmul(alpha, s));
     }
-    std::free(x_rh); std::free(x_rl); std::free(x_ih); std::free(x_il);
+    blas_scratch_release(x_rh); blas_scratch_release(x_rl); blas_scratch_release(x_ih); blas_scratch_release(x_il);
 }
 #pragma GCC pop_options
 #endif  /* MBLAS_SIMD_DD */

@@ -25,6 +25,7 @@
 #include "xgemm_kernel.h"
 #include "../common/blas_char.h"
 #include "../common/blas_math.h"
+#include "../common/blas_alloc.h"
 #include "xl3_complex.h"
 #include <ctype.h>
 #include <stdbool.h>
@@ -139,10 +140,8 @@ void xgemm_serial(
     xgemm_plan_t p;
     xgemm_make_plan(m, n, k, ta, tb, &p);
 
-    R *Ap = aligned_alloc(64, (p.ap_bytes + 63) & ~(size_t)63);
-    if (!Ap) return;
-    R *Bp = aligned_alloc(64, (p.bp_bytes + 63) & ~(size_t)63);
-    if (!Bp) { free(Ap); return; }
+    R *Ap = blas_scratch_acquire(p.ap_bytes);
+    R *Bp = blas_scratch_acquire(p.bp_bytes);
 
     for (ptrdiff_t js = 0; js < n; js += p.NC) {
         ptrdiff_t jb = (n - js < p.NC) ? (n - js) : p.NC;
@@ -154,6 +153,6 @@ void xgemm_serial(
         }
     }
 
-    free(Bp);
-    free(Ap);
+    blas_scratch_release(Bp);
+    blas_scratch_release(Ap);
 }

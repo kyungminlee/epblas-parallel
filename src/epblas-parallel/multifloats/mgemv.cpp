@@ -25,6 +25,7 @@
 #include <immintrin.h>
 #endif
 #include "mf_dispatch.h"   /* mf_have_avx2_fma() runtime gate */
+#include "../common/blas_alloc.h"
 #ifdef _OPENMP
 #include <omp.h>
 #include "../common/blas_omp.h"
@@ -73,8 +74,8 @@ static void mgemv_n_contig_simd(std::ptrdiff_t m, std::ptrdiff_t n, TR alpha, co
                                 const TR *x, TR *y, std::ptrdiff_t nthreads)
 {
     const std::size_t M_pad = (static_cast<std::size_t>(m) + 3) & ~static_cast<std::size_t>(3);
-    double *y_hi = static_cast<double *>(std::aligned_alloc(32, M_pad * sizeof(double)));
-    double *y_lo = static_cast<double *>(std::aligned_alloc(32, M_pad * sizeof(double)));
+    double *y_hi = static_cast<double *>(blas_scratch_acquire(M_pad * sizeof(double)));
+    double *y_lo = static_cast<double *>(blas_scratch_acquire(M_pad * sizeof(double)));
     for (std::ptrdiff_t i = 0; i < m; ++i) { y_hi[i] = y[i].limbs[0]; y_lo[i] = y[i].limbs[1]; }
     for (std::size_t i = static_cast<std::size_t>(m); i < M_pad; ++i) { y_hi[i] = 0.0; y_lo[i] = 0.0; }
 #ifdef _OPENMP
@@ -116,7 +117,7 @@ static void mgemv_n_contig_simd(std::ptrdiff_t m, std::ptrdiff_t n, TR alpha, co
         }
     }
     for (std::ptrdiff_t i = 0; i < m; ++i) { y[i].limbs[0] = y_hi[i]; y[i].limbs[1] = y_lo[i]; }
-    std::free(y_hi); std::free(y_lo);
+    blas_scratch_release(y_hi); blas_scratch_release(y_lo);
 }
 #pragma GCC pop_options
 #endif  /* MBLAS_SIMD_DD */
@@ -171,8 +172,8 @@ static void mgemv_t_contig_simd(std::ptrdiff_t m, std::ptrdiff_t n, TR alpha, co
     const bool use_omp = (n >= MGEMV_OMP_MIN && blas_omp_should_thread());
 #endif
     const std::size_t M_pad = (static_cast<std::size_t>(m) + 3) & ~static_cast<std::size_t>(3);
-    double *x_hi = static_cast<double *>(std::aligned_alloc(32, M_pad * sizeof(double)));
-    double *x_lo = static_cast<double *>(std::aligned_alloc(32, M_pad * sizeof(double)));
+    double *x_hi = static_cast<double *>(blas_scratch_acquire(M_pad * sizeof(double)));
+    double *x_lo = static_cast<double *>(blas_scratch_acquire(M_pad * sizeof(double)));
     for (std::ptrdiff_t i = 0; i < m; ++i) { x_hi[i] = x[i].limbs[0]; x_lo[i] = x[i].limbs[1]; }
     for (std::size_t i = static_cast<std::size_t>(m); i < M_pad; ++i) { x_hi[i] = 0.0; x_lo[i] = 0.0; }
     const __m256d zerov = _mm256_setzero_pd();
@@ -211,7 +212,7 @@ static void mgemv_t_contig_simd(std::ptrdiff_t m, std::ptrdiff_t n, TR alpha, co
         for (; i < m; ++i) s = s + ajs[i] * TR{x_hi[i], x_lo[i]};
         y[j] = y[j] + alpha * s;
     }
-    std::free(x_hi); std::free(x_lo);
+    blas_scratch_release(x_hi); blas_scratch_release(x_lo);
 }
 #pragma GCC pop_options
 #endif  /* MBLAS_SIMD_DD */

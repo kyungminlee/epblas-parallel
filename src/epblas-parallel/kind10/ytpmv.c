@@ -20,6 +20,7 @@
 #include "../common/blas_char.h"
 #include <ctype.h>
 #include "../common/epblas_facade.h"
+#include "../common/blas_alloc.h"
 #ifdef _OPENMP
 #include <stdlib.h>
 #include <math.h>
@@ -147,20 +148,14 @@ static ptrdiff_t ytpmv_omp(bool upper, bool is_t, bool conj, bool nounit, ptrdif
     if (nthreads <= 1) return 0;
 
     const ptrdiff_t kx = (incx < 0) ? -(n - 1) * (ptrdiff_t)incx : 0;
-    TC *buf_all = (TC *)calloc((size_t)nthreads * (size_t)n, sizeof(TC));
-    ptrdiff_t *range_m = (ptrdiff_t *)malloc((size_t)(nthreads + 1) * sizeof(ptrdiff_t));
+    TC *buf_all = (TC *)blas_scratch_acquire_zeroed((size_t)nthreads * (size_t)n, sizeof(TC));
+    ptrdiff_t *range_m = (ptrdiff_t *)blas_scratch_acquire((size_t)(nthreads + 1) * sizeof(ptrdiff_t));
     TC *xbuf = NULL;
     const TC *xptr = x;
-    if (incx != 1 && buf_all && range_m) {
-        xbuf = (TC *)malloc((size_t)n * sizeof(TC));
-        if (xbuf) {
-            for (ptrdiff_t i = 0; i < n; ++i) xbuf[i] = x[kx + i * incx];
-            xptr = xbuf;
-        }
-    }
-    if (!(buf_all && range_m && (incx == 1 || xbuf))) {
-        free(buf_all); free(range_m); if (xbuf) free(xbuf);
-        return 0;
+    if (incx != 1) {
+        xbuf = (TC *)blas_scratch_acquire((size_t)n * sizeof(TC));
+        for (ptrdiff_t i = 0; i < n; ++i) xbuf[i] = x[kx + i * incx];
+        xptr = xbuf;
     }
 
     tpmv_partition(upper, n, nthreads, range_m);
@@ -168,7 +163,7 @@ static ptrdiff_t ytpmv_omp(bool upper, bool is_t, bool conj, bool nounit, ptrdif
      * blas_omp_thread_num(). num_threads() is a request; when the runtime
      * delivers a smaller team (OMP_DYNAMIC, OMP_THREAD_LIMIT, pool pressure)
      * the omp-for still executes every slice, where tid-indexing left the
-     * absent tids' slices as calloc zeros in the writeback. Slice t keeps slot
+     * absent tids' slices as acquire-time zeros in the writeback. Slice t keeps slot
      * t and the same range_m boundaries, so only which thread runs a slice can
      * vary — results stay bit-identical. See common/blas_omp.h:47. */
     #pragma omp parallel for schedule(static, 1) num_threads(nthreads)
@@ -200,7 +195,7 @@ static ptrdiff_t ytpmv_omp(bool upper, bool is_t, bool conj, bool nounit, ptrdif
     }
     if (incx == 1) for (ptrdiff_t i = 0; i < n; ++i) x[i] = buf_all[i];
     else           for (ptrdiff_t i = 0; i < n; ++i) x[kx + i * incx] = buf_all[i];
-    free(buf_all); free(range_m); if (xbuf) free(xbuf);
+    blas_scratch_release(buf_all); blas_scratch_release(range_m); blas_scratch_release(xbuf);
     return 1;
 }
 #endif /* _OPENMP */
@@ -418,25 +413,22 @@ static void ytpmv_core(
      * contiguous fast arms (NoTrans axpy-col / ConjTrans dotc ~8-9% faster in
      * absolute terms than the references' strided walk at N=512). Plain-Trans
      * is excluded: its Lower contiguous form runs at strided-walk speed (a
-     * gather would regress ~1%), the same no-headroom split as ytpsv.
-     * malloc failure falls through to the direct strided walk. */
+     * gather would regress ~1%), the same no-headroom split as ytpsv. */
     if (incx != 1 && (TRANS == 'N' || !noconj)) {
         enum { YTPMV_STACK_N = 512 };
         TC stackbuf[YTPMV_STACK_N];
         TC *heap = NULL;
         TC *xc = (n <= YTPMV_STACK_N)
             ? stackbuf
-            : (heap = (TC *)malloc((size_t)n * sizeof(TC)));
-        if (xc) {
-            const ptrdiff_t kx0 = (incx < 0) ? -(n - 1) * incx : 0;
-            ptrdiff_t ix = kx0;
-            for (ptrdiff_t i = 0; i < n; ++i) { xc[i] = x[ix]; ix += incx; }
-            ytpmv_core(uplo, trans, diag, n, ap, xc, 1);
-            ix = kx0;
-            for (ptrdiff_t i = 0; i < n; ++i) { x[ix] = xc[i]; ix += incx; }
-            free(heap);
-            return;
-        }
+            : (heap = (TC *)blas_scratch_acquire((size_t)n * sizeof(TC)));
+        const ptrdiff_t kx0 = (incx < 0) ? -(n - 1) * incx : 0;
+        ptrdiff_t ix = kx0;
+        for (ptrdiff_t i = 0; i < n; ++i) { xc[i] = x[ix]; ix += incx; }
+        ytpmv_core(uplo, trans, diag, n, ap, xc, 1);
+        ix = kx0;
+        for (ptrdiff_t i = 0; i < n; ++i) { x[ix] = xc[i]; ix += incx; }
+        blas_scratch_release(heap);
+        return;
     }
 
 #ifdef _OPENMP
@@ -505,72 +497,36 @@ static void ytpmv_core(
         }
     } else {
         ptrdiff_t kx = (incx < 0) ? -(n - 1) * incx : 0;
-        if (TRANS == 'N') {
-            if (UPLO == 'U') {
-                ptrdiff_t kk = 0;
-                ptrdiff_t jx = kx;
-                for (ptrdiff_t j = 0; j < n; ++j) {
-                    if (x[jx] != zero) {
-                        const TC tmp = x[jx];
-                        ptrdiff_t ix = kx;
-                        for (ptrdiff_t k = kk; k < kk + j; ++k) {
-                            x[ix] += tmp * ap[k];
-                            ix += incx;
-                        }
-                        if (nounit) x[jx] *= ap[kk + j];
-                    }
-                    jx += incx;
-                    kk += j + 1;
+        /* Plain-Trans only: NoTrans/ConjTrans strided calls were gathered above. */
+        if (UPLO == 'U') {
+            ptrdiff_t kk = (n * (n + 1)) / 2 - 1;
+            ptrdiff_t jx = kx + (n - 1) * incx;
+            for (ptrdiff_t j = n - 1; j >= 0; --j) {
+                TC tmp = x[jx];
+                ptrdiff_t ix = jx;
+                if (nounit) tmp *= (noconj ? ap[kk] : cconj(ap[kk]));
+                for (ptrdiff_t k = kk - 1; k >= kk - j; --k) {
+                    ix -= incx;
+                    tmp += (noconj ? ap[k] : cconj(ap[k])) * x[ix];
                 }
-            } else {
-                ptrdiff_t kk = (n * (n + 1)) / 2 - 1;
-                kx += (n - 1) * incx;
-                ptrdiff_t jx = kx;
-                for (ptrdiff_t j = n - 1; j >= 0; --j) {
-                    if (x[jx] != zero) {
-                        const TC tmp = x[jx];
-                        ptrdiff_t ix = kx;
-                        for (ptrdiff_t k = kk; k > kk - (n - 1 - j); --k) {
-                            x[ix] += tmp * ap[k];
-                            ix -= incx;
-                        }
-                        if (nounit) x[jx] *= ap[kk - (n - 1 - j)];
-                    }
-                    jx -= incx;
-                    kk -= (n - j);
-                }
+                x[jx] = tmp;
+                jx -= incx;
+                kk -= j + 1;
             }
         } else {
-            if (UPLO == 'U') {
-                ptrdiff_t kk = (n * (n + 1)) / 2 - 1;
-                ptrdiff_t jx = kx + (n - 1) * incx;
-                for (ptrdiff_t j = n - 1; j >= 0; --j) {
-                    TC tmp = x[jx];
-                    ptrdiff_t ix = jx;
-                    if (nounit) tmp *= (noconj ? ap[kk] : cconj(ap[kk]));
-                    for (ptrdiff_t k = kk - 1; k >= kk - j; --k) {
-                        ix -= incx;
-                        tmp += (noconj ? ap[k] : cconj(ap[k])) * x[ix];
-                    }
-                    x[jx] = tmp;
-                    jx -= incx;
-                    kk -= j + 1;
+            ptrdiff_t kk = 0;
+            ptrdiff_t jx = kx;
+            for (ptrdiff_t j = 0; j < n; ++j) {
+                TC tmp = x[jx];
+                ptrdiff_t ix = jx;
+                if (nounit) tmp *= (noconj ? ap[kk] : cconj(ap[kk]));
+                for (ptrdiff_t k = kk + 1; k < kk + n - j; ++k) {
+                    ix += incx;
+                    tmp += (noconj ? ap[k] : cconj(ap[k])) * x[ix];
                 }
-            } else {
-                ptrdiff_t kk = 0;
-                ptrdiff_t jx = kx;
-                for (ptrdiff_t j = 0; j < n; ++j) {
-                    TC tmp = x[jx];
-                    ptrdiff_t ix = jx;
-                    if (nounit) tmp *= (noconj ? ap[kk] : cconj(ap[kk]));
-                    for (ptrdiff_t k = kk + 1; k < kk + n - j; ++k) {
-                        ix += incx;
-                        tmp += (noconj ? ap[k] : cconj(ap[k])) * x[ix];
-                    }
-                    x[jx] = tmp;
-                    jx += incx;
-                    kk += n - j;
-                }
+                x[jx] = tmp;
+                jx += incx;
+                kk += n - j;
             }
         }
     }

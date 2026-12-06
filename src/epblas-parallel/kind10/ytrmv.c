@@ -9,6 +9,7 @@
 #include <stdbool.h>
 #include "../common/blas_char.h"
 #include <stdlib.h>
+#include "../common/blas_alloc.h"
 #include <ctype.h>
 #include "../common/epblas_facade.h"
 #ifdef _OPENMP
@@ -37,19 +38,17 @@ static inline TC cconj(TC z) { return ~z; }
  * path (via gather/scatter), so the threading lives in one place. TRANS='N' uses
  * per-thread y_priv + reduction (esymv pattern, Addendum 36 — within tolerance,
  * not bit-exact); TRANS='T'/'C' writes a single shared y_buf (each j owns its
- * output → bit-exact). Returns 1 on success, 0 if a scratch alloc failed
- * (caller falls back to serial). */
-static bool ytrmv_omp_contig(char UPLO, char TRANS, bool nounit,
+ * output → bit-exact). */
+static void ytrmv_omp_contig(char UPLO, char TRANS, bool nounit,
                             ptrdiff_t n, const TC *restrict a, ptrdiff_t lda,
                             TC *restrict x, ptrdiff_t nthreads)
 {
     if (TRANS == 'N') {
-        TC *y_priv_all = (TC *)calloc((size_t)nthreads * (size_t)n, sizeof(TC));
-        if (!y_priv_all) return 0;
+        TC *y_priv_all = (TC *)blas_scratch_acquire_zeroed((size_t)nthreads * (size_t)n, sizeof(TC));
         #pragma omp parallel num_threads(nthreads)
         {
             const ptrdiff_t tid = blas_omp_thread_num();
-            TC *y_priv = &y_priv_all[(size_t)tid * n];  /* calloc-zeroed */
+            TC *y_priv = &y_priv_all[(size_t)tid * n];  /* zeroed at acquire */
 
             if (UPLO == 'L') {
                 #pragma omp for schedule(static, 1)
@@ -78,13 +77,10 @@ static bool ytrmv_omp_contig(char UPLO, char TRANS, bool nounit,
                 x[i] = s;
             }
         }
-        free(y_priv_all);
-        return 1;
+        blas_scratch_release(y_priv_all);
     } else {
         const bool conj_a = (TRANS == 'C');
-        TC *y_buf = (TC *)aligned_alloc(64,
-            (((size_t)n * sizeof(TC)) + 63) & ~(size_t)63);
-        if (!y_buf) return 0;
+        TC *y_buf = (TC *)blas_scratch_acquire((size_t)n * sizeof(TC));
         #pragma omp parallel
         {
             if (UPLO == 'L') {
@@ -117,8 +113,7 @@ static bool ytrmv_omp_contig(char UPLO, char TRANS, bool nounit,
             #pragma omp for schedule(static)
             for (ptrdiff_t i = 0; i < n; ++i) x[i] = y_buf[i];
         }
-        free(y_buf);
-        return 1;
+        blas_scratch_release(y_buf);
     }
 }
 #endif
@@ -139,9 +134,10 @@ static void ytrmv_core(
     if (incx == 1) {
 #ifdef _OPENMP
         const ptrdiff_t nthreads = blas_omp_max_threads();
-        if (n >= YTRMV_OMP_MIN && blas_omp_should_thread()
-            && ytrmv_omp_contig(UPLO, TRANS, nounit, n, a, lda, x, nthreads))
+        if (n >= YTRMV_OMP_MIN && blas_omp_should_thread()) {
+            ytrmv_omp_contig(UPLO, TRANS, nounit, n, a, lda, x, nthreads);
             return;
+        }
 #endif
         if (TRANS == 'N') {
             if (UPLO == 'L') {
@@ -211,16 +207,12 @@ static void ytrmv_core(
          * byte-for-byte unchanged. */
         const ptrdiff_t nthreads = blas_omp_max_threads();
         if (n >= YTRMV_OMP_MIN && blas_omp_should_thread()) {
-            TC *xc = (TC *)malloc((size_t)n * sizeof(TC));
-            if (xc) {
-                for (ptrdiff_t i = 0; i < n; ++i) xc[i] = x[kx + i * incx];
-                if (ytrmv_omp_contig(UPLO, TRANS, nounit, n, a, lda, xc, nthreads)) {
-                    for (ptrdiff_t i = 0; i < n; ++i) x[kx + i * incx] = xc[i];
-                    free(xc);
-                    return;
-                }
-                free(xc);
-            }
+            TC *xc = (TC *)blas_scratch_acquire((size_t)n * sizeof(TC));
+            for (ptrdiff_t i = 0; i < n; ++i) xc[i] = x[kx + i * incx];
+            ytrmv_omp_contig(UPLO, TRANS, nounit, n, a, lda, xc, nthreads);
+            for (ptrdiff_t i = 0; i < n; ++i) x[kx + i * incx] = xc[i];
+            blas_scratch_release(xc);
+            return;
         }
 #endif
         if (TRANS == 'N') {

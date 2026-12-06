@@ -12,6 +12,7 @@
 #include <omp.h>
 #include "../common/blas_omp.h"
 #endif
+#include "../common/blas_alloc.h"
 #include "../common/epblas_facade.h"
 
 typedef __complex128 TC;
@@ -191,8 +192,7 @@ __attribute__((noinline)) static ptrdiff_t xhbmv_omp(
     const TC *xptr = x;
     TC *xbuf = NULL;
     if (incx != 1) {
-        xbuf = (TC *)malloc((size_t)n * sizeof(TC));
-        if (!xbuf) return 0;
+        xbuf = (TC *)blas_scratch_acquire((size_t)n * sizeof(TC));
         for (ptrdiff_t i = 0; i < n; ++i) xbuf[i] = x[i * incx];
         xptr = xbuf;
     }
@@ -205,7 +205,7 @@ __attribute__((noinline)) static ptrdiff_t xhbmv_omp(
         xhbmv_rowgather(upper, n, k, lo, hi, a, lda, xptr, alpha, y, incy);
     }
 
-    free(xbuf);
+    blas_scratch_release(xbuf);
     return 1;
 }
 #endif /* _OPENMP */

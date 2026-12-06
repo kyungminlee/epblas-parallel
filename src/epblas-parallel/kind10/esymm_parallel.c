@@ -85,9 +85,8 @@ static void esymm_core(
     const size_t bp_bytes = (size_t)KC * blas_round_up(NC, NR) * sizeof(TR);
 
     /* Shared Bp + one private Ap slot per thread, carved BEFORE the region
-     * from a persistent grow-only thread-local arena on the calling thread; a
-     * thread that skipped the loop on a failed in-region alloc would deadlock
-     * the others at the Bp barrier. Only the small Ap_arr pointer array stays
+     * from a persistent grow-only thread-local arena on the calling thread, so
+     * the whole team shares one Bp. Only the small Ap_arr pointer array stays
      * per-call. See blas_pack_arena.h for why it outlives the call. */
     static __thread TR *g_pack = NULL;
     static __thread size_t g_pack_cap = 0;
@@ -96,69 +95,66 @@ static void esymm_core(
     const size_t need  = bp_al + (size_t)nthreads * ap_al;
     g_pack = blas_pack_arena_reserve(g_pack, &g_pack_cap, need);
     TR *Bp = g_pack;
-    TR **Ap_arr = g_pack ? calloc((size_t)nthreads, sizeof(TR *)) : NULL;
-    ptrdiff_t alloc_ok = (g_pack && Ap_arr);
-    for (ptrdiff_t t = 0; alloc_ok && t < nthreads; ++t)
+    TR **Ap_arr = (TR **)blas_scratch_acquire_zeroed((size_t)nthreads, sizeof(TR *));
+    for (ptrdiff_t t = 0; t < nthreads; ++t)
         Ap_arr[t] = (TR *)(void *)((char *)g_pack + bp_al + (size_t)t * ap_al);
-    if (alloc_ok) {
 #ifdef _OPENMP
-        #pragma omp parallel num_threads(nthreads)
+    #pragma omp parallel num_threads(nthreads)
 #endif
-        {
+    {
 #ifdef _OPENMP
-            const ptrdiff_t tid = blas_omp_thread_num();
-            const ptrdiff_t nth = blas_omp_num_threads();
+        const ptrdiff_t tid = blas_omp_thread_num();
+        const ptrdiff_t nth = blas_omp_num_threads();
 #else
-            const ptrdiff_t tid = 0, nth = 1;
+        const ptrdiff_t tid = 0, nth = 1;
 #endif
-            TR *Ap = Ap_arr[tid];
+        TR *Ap = Ap_arr[tid];
 
-            const ptrdiff_t m_chunk = blas_round_up((m + nth - 1) / nth, MR);
-            const ptrdiff_t m_lo = tid * m_chunk;
-            ptrdiff_t m_hi = m_lo + m_chunk;
-            if (m_hi > m) m_hi = m;
+        const ptrdiff_t m_chunk = blas_round_up((m + nth - 1) / nth, MR);
+        const ptrdiff_t m_lo = tid * m_chunk;
+        ptrdiff_t m_hi = m_lo + m_chunk;
+        if (m_hi > m) m_hi = m;
 
-            /* C := beta*C over this thread's rows only (handles beta 0/1). */
-            if (beta != 1.0L && m_lo < m_hi) {
-                for (ptrdiff_t j = 0; j < n; ++j) {
-                    TR *cj = &c[(size_t)j * ldc];
-                    if (beta == 0.0L) for (ptrdiff_t i = m_lo; i < m_hi; ++i) cj[i]  = 0.0L;
-                    else              for (ptrdiff_t i = m_lo; i < m_hi; ++i) cj[i] *= beta;
-                }
+        /* C := beta*C over this thread's rows only (handles beta 0/1). */
+        if (beta != 1.0L && m_lo < m_hi) {
+            for (ptrdiff_t j = 0; j < n; ++j) {
+                TR *cj = &c[(size_t)j * ldc];
+                if (beta == 0.0L) for (ptrdiff_t i = m_lo; i < m_hi; ++i) cj[i]  = 0.0L;
+                else              for (ptrdiff_t i = m_lo; i < m_hi; ++i) cj[i] *= beta;
             }
+        }
 
-            for (ptrdiff_t jc = 0; jc < n; jc += NC) {
-                const ptrdiff_t jb = (n - jc < NC) ? (n - jc) : NC;
-                for (ptrdiff_t pc = 0; pc < k; pc += KC) {
-                    const ptrdiff_t pb = (k - pc < KC) ? (k - pc) : KC;
+        for (ptrdiff_t jc = 0; jc < n; jc += NC) {
+            const ptrdiff_t jb = (n - jc < NC) ? (n - jc) : NC;
+            for (ptrdiff_t pc = 0; pc < k; pc += KC) {
+                const ptrdiff_t pb = (k - pc < KC) ? (k - pc) : KC;
 #ifdef _OPENMP
-                    #pragma omp barrier
-                    #pragma omp single
+                #pragma omp barrier
+                #pragma omp single
 #endif
-                    {
-                        if (SIDE == 'L')
-                            egemm_pack_B(b, ldb, pc, jc, pb, jb, 'N', Bp);
-                        else
-                            esymm_pack_b_sym(a, lda, pc, jc, pb, jb, UPLO, Bp);
-                    }
-                    /* implicit barrier at end of `single` → Bp safe to read */
+                {
+                    if (SIDE == 'L')
+                        egemm_pack_B(b, ldb, pc, jc, pb, jb, 'N', Bp);
+                    else
+                        esymm_pack_b_sym(a, lda, pc, jc, pb, jb, UPLO, Bp);
+                }
+                /* implicit barrier at end of `single` → Bp safe to read */
 
-                    for (ptrdiff_t ic = m_lo; ic < m_hi; ic += MC) {
-                        const ptrdiff_t ib = (m_hi - ic < MC) ? (m_hi - ic) : MC;
-                        if (SIDE == 'L')
-                            esymm_pack_a_sym(a, lda, ic, pc, ib, pb, UPLO, Ap);
-                        else
-                            egemm_pack_A(b, ldb, ic, pc, ib, pb, 'N', Ap);
+                for (ptrdiff_t ic = m_lo; ic < m_hi; ic += MC) {
+                    const ptrdiff_t ib = (m_hi - ic < MC) ? (m_hi - ic) : MC;
+                    if (SIDE == 'L')
+                        esymm_pack_a_sym(a, lda, ic, pc, ib, pb, UPLO, Ap);
+                    else
+                        egemm_pack_A(b, ldb, ic, pc, ib, pb, 'N', Ap);
 
-                        egemm_macro_kernel(ib, jb, pb, alpha, Ap, Bp,
-                                           &c[(size_t)jc * ldc + ic], ldc);
-                    }
+                    egemm_macro_kernel(ib, jb, pb, alpha, Ap, Bp,
+                                       &c[(size_t)jc * ldc + ic], ldc);
                 }
             }
         }
     }
 
-    free(Ap_arr);
+    blas_scratch_release(Ap_arr);
 }
 
 EPBLAS_FACADE_SYMM(esymm, TR)

@@ -15,6 +15,7 @@
  */
 
 #include "wgemm_kernel.h"
+#include "../common/blas_alloc.h"
 #include "../common/blas_char.h"
 #include "mf_kernels.h"
 #include "mf_pred.h"
@@ -437,66 +438,62 @@ extern "C" void wgemm_serial(
     std::ptrdiff_t MC, KC, NC;
     wgemm_choose_blocks(&MC, &KC, &NC);
 
-    TC *Ap = static_cast<TC *>(std::aligned_alloc(
-        64, static_cast<std::size_t>(MC) * KC * sizeof(TC)));
+    TC *Ap = static_cast<TC *>(blas_scratch_acquire(
+        static_cast<std::size_t>(MC) * KC * sizeof(TC)));
 #ifdef MBLAS_SIMD_DD
     /* AVX2/FMA SIMD path at runtime on Haswell+; scalar fallback below is always
      * compiled and taken on pre-Haswell CPUs. See mf_dispatch.h. */
     if (mf_have_avx2_fma()) {
         const std::ptrdiff_t W_simd = wgemm_simd_pack_W();
         const std::ptrdiff_t NC_pad = ((NC + W_simd - 1) / W_simd) * W_simd;
-        double *Bp_rh = static_cast<double *>(std::aligned_alloc(
-            64, static_cast<std::size_t>(KC) * NC_pad * sizeof(double)));
-        double *Bp_rl = static_cast<double *>(std::aligned_alloc(
-            64, static_cast<std::size_t>(KC) * NC_pad * sizeof(double)));
-        double *Bp_ih = static_cast<double *>(std::aligned_alloc(
-            64, static_cast<std::size_t>(KC) * NC_pad * sizeof(double)));
-        double *Bp_il = static_cast<double *>(std::aligned_alloc(
-            64, static_cast<std::size_t>(KC) * NC_pad * sizeof(double)));
-        if (Ap && Bp_rh && Bp_rl && Bp_ih && Bp_il) {
-            for (std::ptrdiff_t jc = 0; jc < n; jc += NC) {
-                const std::ptrdiff_t jb = (n - jc < NC) ? (n - jc) : NC;
-                for (std::ptrdiff_t pc = 0; pc < k; pc += KC) {
-                    const std::ptrdiff_t pb = (k - pc < KC) ? (k - pc) : KC;
-                    wgemm_pack_B_soa_complex(b, ldb, pc, jc, pb, jb, tb,
-                                             Bp_rh, Bp_rl, Bp_ih, Bp_il);
-                    for (std::ptrdiff_t ic = 0; ic < m; ic += MC) {
-                        const std::ptrdiff_t ib = (m - ic < MC) ? (m - ic) : MC;
-                        wgemm_pack_A(a, lda, ic, pc, ib, pb, ta, Ap);
-                        wgemm_inner_kernel_simd_complex(ib, jb, pb, alpha, Ap,
-                                                        Bp_rh, Bp_rl, Bp_ih, Bp_il,
-                                                        &c[static_cast<std::size_t>(jc) * ldc + ic],
-                                                        ldc);
-                    }
-                }
-            }
-        }
-        std::free(Ap);
-        std::free(Bp_rh);
-        std::free(Bp_rl);
-        std::free(Bp_ih);
-        std::free(Bp_il);
-        return;
-    }
-#endif /* MBLAS_SIMD_DD */
-    TC *Bp = static_cast<TC *>(std::aligned_alloc(
-        64, static_cast<std::size_t>(KC) * NC * sizeof(TC)));
-    if (Ap && Bp) {
+        double *Bp_rh = static_cast<double *>(blas_scratch_acquire(
+            static_cast<std::size_t>(KC) * NC_pad * sizeof(double)));
+        double *Bp_rl = static_cast<double *>(blas_scratch_acquire(
+            static_cast<std::size_t>(KC) * NC_pad * sizeof(double)));
+        double *Bp_ih = static_cast<double *>(blas_scratch_acquire(
+            static_cast<std::size_t>(KC) * NC_pad * sizeof(double)));
+        double *Bp_il = static_cast<double *>(blas_scratch_acquire(
+            static_cast<std::size_t>(KC) * NC_pad * sizeof(double)));
         for (std::ptrdiff_t jc = 0; jc < n; jc += NC) {
             const std::ptrdiff_t jb = (n - jc < NC) ? (n - jc) : NC;
             for (std::ptrdiff_t pc = 0; pc < k; pc += KC) {
                 const std::ptrdiff_t pb = (k - pc < KC) ? (k - pc) : KC;
-                wgemm_pack_B(b, ldb, pc, jc, pb, jb, tb, Bp);
+                wgemm_pack_B_soa_complex(b, ldb, pc, jc, pb, jb, tb,
+                                         Bp_rh, Bp_rl, Bp_ih, Bp_il);
                 for (std::ptrdiff_t ic = 0; ic < m; ic += MC) {
                     const std::ptrdiff_t ib = (m - ic < MC) ? (m - ic) : MC;
                     wgemm_pack_A(a, lda, ic, pc, ib, pb, ta, Ap);
-                    wgemm_inner_kernel(ib, jb, pb, alpha, Ap, Bp,
-                                       &c[static_cast<std::size_t>(jc) * ldc + ic],
-                                       ldc);
+                    wgemm_inner_kernel_simd_complex(ib, jb, pb, alpha, Ap,
+                                                    Bp_rh, Bp_rl, Bp_ih, Bp_il,
+                                                    &c[static_cast<std::size_t>(jc) * ldc + ic],
+                                                    ldc);
                 }
             }
         }
+        blas_scratch_release(Ap);
+        blas_scratch_release(Bp_rh);
+        blas_scratch_release(Bp_rl);
+        blas_scratch_release(Bp_ih);
+        blas_scratch_release(Bp_il);
+        return;
     }
-    std::free(Ap);
-    std::free(Bp);
+#endif /* MBLAS_SIMD_DD */
+    TC *Bp = static_cast<TC *>(blas_scratch_acquire(
+        static_cast<std::size_t>(KC) * NC * sizeof(TC)));
+    for (std::ptrdiff_t jc = 0; jc < n; jc += NC) {
+        const std::ptrdiff_t jb = (n - jc < NC) ? (n - jc) : NC;
+        for (std::ptrdiff_t pc = 0; pc < k; pc += KC) {
+            const std::ptrdiff_t pb = (k - pc < KC) ? (k - pc) : KC;
+            wgemm_pack_B(b, ldb, pc, jc, pb, jb, tb, Bp);
+            for (std::ptrdiff_t ic = 0; ic < m; ic += MC) {
+                const std::ptrdiff_t ib = (m - ic < MC) ? (m - ic) : MC;
+                wgemm_pack_A(a, lda, ic, pc, ib, pb, ta, Ap);
+                wgemm_inner_kernel(ib, jb, pb, alpha, Ap, Bp,
+                                   &c[static_cast<std::size_t>(jc) * ldc + ic],
+                                   ldc);
+            }
+        }
+    }
+    blas_scratch_release(Ap);
+    blas_scratch_release(Bp);
 }

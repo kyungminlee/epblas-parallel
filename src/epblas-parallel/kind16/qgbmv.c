@@ -24,6 +24,7 @@
 #include <quadmath.h>
 #include "../common/epblas_facade.h"
 #include "../common/blas_omp.h"
+#include "../common/blas_alloc.h"
 #ifdef _OPENMP
 #include <stdlib.h>
 #include <omp.h>
@@ -195,8 +196,7 @@ __attribute__((noinline)) static ptrdiff_t qgbmv_n_omp(
     const TR *xptr = x;
     TR *xbuf = NULL;
     if (incx != 1) {
-        xbuf = (TR *)malloc((size_t)n * sizeof(TR));
-        if (!xbuf) return 0;
+        xbuf = (TR *)blas_scratch_acquire((size_t)n * sizeof(TR));
         for (ptrdiff_t i = 0; i < n; ++i) xbuf[i] = x[(ptrdiff_t)i * incx];
         xptr = xbuf;
     }
@@ -209,7 +209,7 @@ __attribute__((noinline)) static ptrdiff_t qgbmv_n_omp(
         qgbmv_n_rowgather(m, n, kl, ku, lo, hi, a, lda, xptr, alpha, y, incy);
     }
 
-    free(xbuf);
+    blas_scratch_release(xbuf);
     return 1;
 }
 
@@ -248,8 +248,7 @@ __attribute__((noinline)) static ptrdiff_t qgbmv_t_omp(
     const TR *xptr = x;
     TR *xbuf = NULL;
     if (incx != 1) {
-        xbuf = (TR *)malloc((size_t)m * sizeof(TR));
-        if (!xbuf) return 0;
+        xbuf = (TR *)blas_scratch_acquire((size_t)m * sizeof(TR));
         for (ptrdiff_t i = 0; i < m; ++i) xbuf[i] = x[(ptrdiff_t)i * incx];
         xptr = xbuf;
     }
@@ -262,7 +261,7 @@ __attribute__((noinline)) static ptrdiff_t qgbmv_t_omp(
         qgbmv_t_colgather(m, n, kl, ku, lo, hi, a, lda, xptr, alpha, y, incy);
     }
 
-    free(xbuf);
+    blas_scratch_release(xbuf);
     return 1;
 }
 #endif /* _OPENMP */

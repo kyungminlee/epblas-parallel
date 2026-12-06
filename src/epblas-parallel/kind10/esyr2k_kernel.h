@@ -6,7 +6,7 @@
  *                      the SYR2K-specific diagonal-aware writeback kernel and
  *                      the fused serial driver, plus the public Fortran-ABI
  *                      serial entry `esyr2k_serial`. Called directly by
- *                      esyr2k_ as its serial branch / OOM fallback / nesting
+ *                      esyr2k_ as its serial branch / nesting
  *                      delegate.
  *
  *   esyr2k_parallel.c  The public Fortran entry `esyr2k_` — threading only.

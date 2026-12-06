@@ -15,6 +15,7 @@
 #include "mf_simd_exact.h"
 #include <immintrin.h>
 #endif
+#include "../common/blas_alloc.h"
 #ifdef _OPENMP
 #include <omp.h>
 #include "../common/blas_omp.h"
@@ -103,8 +104,8 @@ static void mtrsv_serial_simd_unit(char UPLO, char TRANS, bool nounit,
                          std::ptrdiff_t n, const TR *a, std::ptrdiff_t lda, TR *x)
 {
         const std::size_t N_pad = (static_cast<std::size_t>(n) + 3) & ~static_cast<std::size_t>(3);
-        double *x_hi = static_cast<double *>(std::aligned_alloc(32, N_pad * sizeof(double)));
-        double *x_lo = static_cast<double *>(std::aligned_alloc(32, N_pad * sizeof(double)));
+        double *x_hi = static_cast<double *>(blas_scratch_acquire(N_pad * sizeof(double)));
+        double *x_lo = static_cast<double *>(blas_scratch_acquire(N_pad * sizeof(double)));
         for (std::ptrdiff_t i = 0; i < n; ++i) { x_hi[i] = x[i].limbs[0]; x_lo[i] = x[i].limbs[1]; }
         for (std::size_t i = static_cast<std::size_t>(n); i < N_pad; ++i) { x_hi[i] = 0.0; x_lo[i] = 0.0; }
         const __m256d zerov = _mm256_setzero_pd();
@@ -240,7 +241,7 @@ static void mtrsv_serial_simd_unit(char UPLO, char TRANS, bool nounit,
             }
         }
         for (std::ptrdiff_t i = 0; i < n; ++i) { x[i].limbs[0] = x_hi[i]; x[i].limbs[1] = x_lo[i]; }
-        std::free(x_hi); std::free(x_lo);
+        blas_scratch_release(x_hi); blas_scratch_release(x_lo);
 }
 #pragma GCC pop_options
 #endif  /* MBLAS_SIMD_DD */
@@ -306,68 +307,18 @@ static void mtrsv_serial(char UPLO, char TRANS, bool nounit,
          * walk), then scatter back. O(N) gather/scatter vs the O(N^2) solve, so
          * free past tiny N. The contiguous core is the bit-exact reference for
          * incx==1, so routing strided through it reproduces that exact result
-         * (same SIMD grouping). Stack scratch for small N, heap past it; a
-         * direct strided walk is the fallback if the heap alloc fails. */
+         * (same SIMD grouping). Stack scratch for small N, heap past it. */
         const std::ptrdiff_t sx = incx;
         const std::ptrdiff_t kx = (sx < 0) ? -(n - 1) * sx : 0;
-        std::ptrdiff_t ix;
         TR stackbuf[512];
         TR *buf = (n <= 512) ? stackbuf
-                            : static_cast<TR *>(std::malloc(static_cast<std::size_t>(n) * sizeof(TR)));
-        if (buf) {
-            std::ptrdiff_t ix = kx;
-            for (std::ptrdiff_t i = 0; i < n; ++i) { buf[i] = x[ix]; ix += sx; }
-            mtrsv_serial(UPLO, TRANS, nounit, n, a, lda, buf, 1);
-            ix = kx;
-            for (std::ptrdiff_t i = 0; i < n; ++i) { x[ix] = buf[i]; ix += sx; }
-            if (n > 512) std::free(buf);
-        } else if (TRANS == 'N') {
-            if (UPLO == 'L') {
-                for (std::ptrdiff_t i = 0; i < n; ++i) {
-                    const std::ptrdiff_t ixi = kx + i * sx;
-                    if (!eq0(x[ixi])) {
-                        const TR *ai = &A_(0, i);
-                        if (nounit) x[ixi] = x[ixi] / ai[i];
-                        const TR xi = x[ixi];
-                        ix = ixi;
-                        for (std::ptrdiff_t k = i + 1; k < n; ++k) { ix += sx; x[ix] -= xi * ai[k]; }
-                    }
-                }
-            } else {
-                for (std::ptrdiff_t i = n - 1; i >= 0; --i) {
-                    const std::ptrdiff_t ixi = kx + i * sx;
-                    if (!eq0(x[ixi])) {
-                        const TR *ai = &A_(0, i);
-                        if (nounit) x[ixi] = x[ixi] / ai[i];
-                        const TR xi = x[ixi];
-                        ix = kx;
-                        for (std::ptrdiff_t k = 0; k < i; ++k) { x[ix] -= xi * ai[k]; ix += sx; }
-                    }
-                }
-            }
-        } else {
-            if (UPLO == 'L') {
-                for (std::ptrdiff_t i = n - 1; i >= 0; --i) {
-                    const std::ptrdiff_t ixi = kx + i * sx;
-                    const TR *ai = &A_(0, i);
-                    TR t = x[ixi];
-                    ix = ixi;
-                    for (std::ptrdiff_t k = i + 1; k < n; ++k) { ix += sx; t = t - ai[k] * x[ix]; }
-                    if (nounit) t = t / ai[i];
-                    x[ixi] = t;
-                }
-            } else {
-                for (std::ptrdiff_t i = 0; i < n; ++i) {
-                    const std::ptrdiff_t ixi = kx + i * sx;
-                    const TR *ai = &A_(0, i);
-                    TR t = x[ixi];
-                    ix = kx;
-                    for (std::ptrdiff_t k = 0; k < i; ++k) { t = t - ai[k] * x[ix]; ix += sx; }
-                    if (nounit) t = t / ai[i];
-                    x[ixi] = t;
-                }
-            }
-        }
+                            : static_cast<TR *>(blas_scratch_acquire(static_cast<std::size_t>(n) * sizeof(TR)));
+        std::ptrdiff_t ix = kx;
+        for (std::ptrdiff_t i = 0; i < n; ++i) { buf[i] = x[ix]; ix += sx; }
+        mtrsv_serial(UPLO, TRANS, nounit, n, a, lda, buf, 1);
+        ix = kx;
+        for (std::ptrdiff_t i = 0; i < n; ++i) { x[ix] = buf[i]; ix += sx; }
+        if (n > 512) blas_scratch_release(buf);
     }
 }
 

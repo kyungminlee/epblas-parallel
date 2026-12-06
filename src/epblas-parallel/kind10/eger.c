@@ -8,6 +8,7 @@
 
 #include <stddef.h>
 #include <stdlib.h>
+#include "../common/blas_alloc.h"
 #include "../common/epblas_facade.h"
 #include "../common/blas_omp.h"
 #ifdef _OPENMP
@@ -86,16 +87,14 @@ static void eger_core(
          * thread streams x[] at stride 1 (mirrors ob ger_thread.c). Bit-exact —
          * same values copied in order, same per-column accumulation. Serial keeps
          * the strided load (its inner loop isn't on a shared/contended path, and a
-         * malloc per call there would only add overhead). */
+         * scratch allocation per call there would only add overhead). */
         const TR *xp = x;
         TR *x_buf = NULL;
         if (use_omp && incx != 1) {
-            x_buf = malloc((size_t)m * sizeof(TR));
-            if (x_buf) {
-                ptrdiff_t ix = ix0;
-                for (ptrdiff_t i = 0; i < m; ++i) { x_buf[i] = x[ix]; ix += incx; }
-                xp = x_buf;
-            }
+            x_buf = blas_scratch_acquire((size_t)m * sizeof(TR));
+            ptrdiff_t ix = ix0;
+            for (ptrdiff_t i = 0; i < m; ++i) { x_buf[i] = x[ix]; ix += incx; }
+            xp = x_buf;
         }
         const bool x_unit = (incx == 1) || (x_buf != NULL);
 #define EGER_STRIDED_BODY                                                    \
@@ -124,7 +123,7 @@ static void eger_core(
             EGER_STRIDED_BODY
         }
 #undef EGER_STRIDED_BODY
-        free(x_buf);
+        blas_scratch_release(x_buf);
     }
 }
 

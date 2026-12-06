@@ -142,20 +142,6 @@ static void mgemm_core(
      * thread's arena. `bpack` is firstprivate'd into the team as a plain
      * pointer value, so every thread shares the one buffer. */
     void *const bpack = g_bpack;
-    if (!bpack) {
-        mgemm_serial(transa, transb, m, n, k, alpha_, a, lda,
-                     b, ldb, beta_, c, ldc);
-        return;
-    }
-
-    /* All-or-none packing-buffer guard. Per-thread Ap arenas can fail
-     * independently; a thread that skipped the `omp for` while its teammates
-     * entered it would violate OpenMP's all-or-none worksharing rule. Any
-     * failed thread sets this shared flag, a barrier makes the decision
-     * uniform BEFORE the first worksharing construct, and on failure every
-     * thread skips the whole guarded block — including the beta pre-pass, so
-     * the fallback below must see the ORIGINAL beta. */
-    bool alloc_failed = false;
 
 #ifdef _OPENMP
     #pragma omp parallel
@@ -171,102 +157,82 @@ static void mgemm_core(
         g_apack = static_cast<TR *>(
             blas_pack_arena_reserve(g_apack, &g_apack_cap, ap_need));
         TR *Ap = g_apack;
-        if (!Ap) {
+        /* beta pre-pass, spread over the team by column; the implicit
+         * barrier at the end keeps every C column scaled before any
+         * kernel writes into it. */
 #ifdef _OPENMP
-            #pragma omp atomic write
+        #pragma omp for schedule(static)
 #endif
-            alloc_failed = true;
-        }
-#ifdef _OPENMP
-        #pragma omp barrier
-#endif
-        if (!alloc_failed) {
-            /* beta pre-pass, spread over the team by column; the implicit
-             * barrier at the end keeps every C column scaled before any
-             * kernel writes into it. */
-#ifdef _OPENMP
-            #pragma omp for schedule(static)
-#endif
-            for (std::ptrdiff_t j = 0; j < n; ++j)
-                mgemm_beta_prepass_range(m, beta, c, ldc, j, j + 1);
+        for (std::ptrdiff_t j = 0; j < n; ++j)
+            mgemm_beta_prepass_range(m, beta, c, ldc, j, j + 1);
 
 #ifdef MBLAS_SIMD_DD
-            if (use_simd) {
-            double *Bp_hi = static_cast<double *>(bpack);
-            double *Bp_lo = reinterpret_cast<double *>(
-                static_cast<unsigned char *>(bpack) + bp_half);
-            const std::ptrdiff_t W = mgemm_simd_pack_W();
-            for (std::ptrdiff_t jc = 0; jc < n; jc += NC) {
-                const std::ptrdiff_t jb = (n - jc < NC) ? (n - jc) : NC;
-                for (std::ptrdiff_t pc = 0; pc < k; pc += KC) {
-                    const std::ptrdiff_t pb = (k - pc < KC) ? (k - pc) : KC;
-                    /* Cooperative pack of the shared SoA Bp: `omp for` over
-                     * its W-wide panels, each a disjoint Bp_hi/Bp_lo region.
-                     * A single-thread pack would be a serial fraction; a
-                     * per-thread pack would be nthr-fold redundant work. The
-                     * implicit barrier makes the fully packed Bp safe below. */
-                    const std::ptrdiff_t npanels = (jb + W - 1) / W;
+        if (use_simd) {
+        double *Bp_hi = static_cast<double *>(bpack);
+        double *Bp_lo = reinterpret_cast<double *>(
+            static_cast<unsigned char *>(bpack) + bp_half);
+        const std::ptrdiff_t W = mgemm_simd_pack_W();
+        for (std::ptrdiff_t jc = 0; jc < n; jc += NC) {
+            const std::ptrdiff_t jb = (n - jc < NC) ? (n - jc) : NC;
+            for (std::ptrdiff_t pc = 0; pc < k; pc += KC) {
+                const std::ptrdiff_t pb = (k - pc < KC) ? (k - pc) : KC;
+                /* Cooperative pack of the shared SoA Bp: `omp for` over
+                 * its W-wide panels, each a disjoint Bp_hi/Bp_lo region.
+                 * A single-thread pack would be a serial fraction; a
+                 * per-thread pack would be nthr-fold redundant work. The
+                 * implicit barrier makes the fully packed Bp safe below. */
+                const std::ptrdiff_t npanels = (jb + W - 1) / W;
 #ifdef _OPENMP
-                    #pragma omp for schedule(static)
+                #pragma omp for schedule(static)
 #endif
-                    for (std::ptrdiff_t q = 0; q < npanels; ++q)
-                        mgemm_pack_B_soa_range(b, ldb, pc, jc, pb, jb, tb,
-                                               Bp_hi, Bp_lo, q, q + 1);
-                    /* THE parallel axis: ic (M), block count ceil(m/MC) with
-                     * MC capped by the team size above. */
+                for (std::ptrdiff_t q = 0; q < npanels; ++q)
+                    mgemm_pack_B_soa_range(b, ldb, pc, jc, pb, jb, tb,
+                                           Bp_hi, Bp_lo, q, q + 1);
+                /* THE parallel axis: ic (M), block count ceil(m/MC) with
+                 * MC capped by the team size above. */
 #ifdef _OPENMP
-                    #pragma omp for schedule(static)
+                #pragma omp for schedule(static)
 #endif
-                    for (std::ptrdiff_t ic = 0; ic < m; ic += MC) {
-                        const std::ptrdiff_t ib = (m - ic < MC) ? (m - ic) : MC;
-                        mgemm_pack_A(a, lda, ic, pc, ib, pb, ta, Ap);
-                        mgemm_inner_kernel_simd(ib, jb, pb, alpha, Ap, Bp_hi, Bp_lo,
-                                                &c[static_cast<std::size_t>(jc) * ldc + ic],
-                                                ldc);
-                    }
-                    /* implicit barrier at end of `for` keeps Bp stable for
-                     * the next (jc, pc) iteration. */
+                for (std::ptrdiff_t ic = 0; ic < m; ic += MC) {
+                    const std::ptrdiff_t ib = (m - ic < MC) ? (m - ic) : MC;
+                    mgemm_pack_A(a, lda, ic, pc, ib, pb, ta, Ap);
+                    mgemm_inner_kernel_simd(ib, jb, pb, alpha, Ap, Bp_hi, Bp_lo,
+                                            &c[static_cast<std::size_t>(jc) * ldc + ic],
+                                            ldc);
                 }
-            }
-            } else
-#endif
-            {
-            TR *Bp = static_cast<TR *>(bpack);
-            for (std::ptrdiff_t jc = 0; jc < n; jc += NC) {
-                const std::ptrdiff_t jb = (n - jc < NC) ? (n - jc) : NC;
-                for (std::ptrdiff_t pc = 0; pc < k; pc += KC) {
-                    const std::ptrdiff_t pb = (k - pc < KC) ? (k - pc) : KC;
-                    /* Cooperative pack of the shared Bp by column — the
-                     * scalar Bp's disjoint unit (see mgemm_pack_B_range). */
-#ifdef _OPENMP
-                    #pragma omp for schedule(static)
-#endif
-                    for (std::ptrdiff_t q = 0; q < jb; ++q)
-                        mgemm_pack_B_range(b, ldb, pc, jc, pb, jb, tb, Bp,
-                                           q, q + 1);
-#ifdef _OPENMP
-                    #pragma omp for schedule(static)
-#endif
-                    for (std::ptrdiff_t ic = 0; ic < m; ic += MC) {
-                        const std::ptrdiff_t ib = (m - ic < MC) ? (m - ic) : MC;
-                        mgemm_pack_A(a, lda, ic, pc, ib, pb, ta, Ap);
-                        mgemm_inner_kernel(ib, jb, pb, alpha, Ap, Bp,
-                                           &c[static_cast<std::size_t>(jc) * ldc + ic],
-                                           ldc);
-                    }
-                }
-            }
+                /* implicit barrier at end of `for` keeps Bp stable for
+                 * the next (jc, pc) iteration. */
             }
         }
-    }
-
-    if (alloc_failed) {
-        /* Serial fallback with the ORIGINAL beta: the guarded block — beta
-         * pre-pass included — never ran, so C is untouched. (Contrast the
-         * pre-rewrite driver, whose pre-pass ran before the region and whose
-         * fallback therefore had to pass beta = 1.) */
-        mgemm_serial(transa, transb, m, n, k, alpha_, a, lda,
-                     b, ldb, beta_, c, ldc);
+        } else
+#endif
+        {
+        TR *Bp = static_cast<TR *>(bpack);
+        for (std::ptrdiff_t jc = 0; jc < n; jc += NC) {
+            const std::ptrdiff_t jb = (n - jc < NC) ? (n - jc) : NC;
+            for (std::ptrdiff_t pc = 0; pc < k; pc += KC) {
+                const std::ptrdiff_t pb = (k - pc < KC) ? (k - pc) : KC;
+                /* Cooperative pack of the shared Bp by column — the
+                 * scalar Bp's disjoint unit (see mgemm_pack_B_range). */
+#ifdef _OPENMP
+                #pragma omp for schedule(static)
+#endif
+                for (std::ptrdiff_t q = 0; q < jb; ++q)
+                    mgemm_pack_B_range(b, ldb, pc, jc, pb, jb, tb, Bp,
+                                       q, q + 1);
+#ifdef _OPENMP
+                #pragma omp for schedule(static)
+#endif
+                for (std::ptrdiff_t ic = 0; ic < m; ic += MC) {
+                    const std::ptrdiff_t ib = (m - ic < MC) ? (m - ic) : MC;
+                    mgemm_pack_A(a, lda, ic, pc, ib, pb, ta, Ap);
+                    mgemm_inner_kernel(ib, jb, pb, alpha, Ap, Bp,
+                                       &c[static_cast<std::size_t>(jc) * ldc + ic],
+                                       ldc);
+                }
+            }
+        }
+        }
     }
 }
 

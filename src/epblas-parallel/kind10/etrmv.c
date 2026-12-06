@@ -14,6 +14,7 @@
 #include <stdbool.h>
 #include "../common/blas_char.h"
 #include <stdlib.h>
+#include "../common/blas_alloc.h"
 #include <ctype.h>
 #ifdef _OPENMP
 #include <omp.h>
@@ -33,17 +34,14 @@ typedef long double TR;
  * strided path (via gather/scatter), so the threading lives in one place.
  * TRANS='T' writes each x[j] once (disjoint dot → bit-exact across threads);
  * TRANS='N' uses per-thread y_priv + reduction (esymv pattern, Addendum 36 —
- * matches ref within tolerance, not bit-exact). Returns 1 on success, 0 if
- * the scratch alloc failed (caller falls back to serial). */
-static bool etrmv_omp_contig(char UPLO, char TRANS, bool nounit,
+ * matches ref within tolerance, not bit-exact). */
+static void etrmv_omp_contig(char UPLO, char TRANS, bool nounit,
                             ptrdiff_t n, const TR *restrict a, ptrdiff_t lda,
                             TR *restrict x, ptrdiff_t nthreads)
 {
     const TR zero = 0.0L;
     if (TRANS == 'T') {
-        TR *y_buf = (TR *)aligned_alloc(64,
-            (((size_t)n * sizeof(TR)) + 63) & ~(size_t)63);
-        if (!y_buf) return 0;
+        TR *y_buf = (TR *)blas_scratch_acquire((size_t)n * sizeof(TR));
         #pragma omp parallel
         {
             if (UPLO == 'L') {
@@ -80,16 +78,14 @@ static bool etrmv_omp_contig(char UPLO, char TRANS, bool nounit,
             #pragma omp for schedule(static)
             for (ptrdiff_t i = 0; i < n; ++i) x[i] = y_buf[i];
         }
-        free(y_buf);
-        return 1;
+        blas_scratch_release(y_buf);
     } else {
         /* TRANS='N' — per-thread y_priv + reduction. */
-        TR *y_priv_all = (TR *)calloc((size_t)nthreads * (size_t)n, sizeof(TR));
-        if (!y_priv_all) return 0;
+        TR *y_priv_all = (TR *)blas_scratch_acquire_zeroed((size_t)nthreads * (size_t)n, sizeof(TR));
         #pragma omp parallel num_threads(nthreads)
         {
             const ptrdiff_t tid = blas_omp_thread_num();
-            TR *y_priv = &y_priv_all[(size_t)tid * n];  /* calloc-zeroed */
+            TR *y_priv = &y_priv_all[(size_t)tid * n];  /* zeroed at acquire */
 
             if (UPLO == 'L') {
                 #pragma omp for schedule(static, 1)
@@ -118,8 +114,7 @@ static bool etrmv_omp_contig(char UPLO, char TRANS, bool nounit,
                 x[i] = s;
             }
         }
-        free(y_priv_all);
-        return 1;
+        blas_scratch_release(y_priv_all);
     }
 }
 #endif
@@ -142,9 +137,10 @@ static void etrmv_core(
     if (incx == 1) {
 #ifdef _OPENMP
         const ptrdiff_t nthreads = blas_omp_max_threads();
-        if (n >= ETRMV_OMP_MIN && blas_omp_should_thread()
-            && etrmv_omp_contig(UPLO, TRANS, nounit, n, a, lda, x, nthreads))
+        if (n >= ETRMV_OMP_MIN && blas_omp_should_thread()) {
+            etrmv_omp_contig(UPLO, TRANS, nounit, n, a, lda, x, nthreads);
             return;
+        }
 #endif
         if (TRANS == 'N') {
             if (UPLO == 'L') {
@@ -268,16 +264,12 @@ static void etrmv_core(
          * serial strided code below stays byte-for-byte unchanged. */
         const ptrdiff_t nthreads = blas_omp_max_threads();
         if (n >= ETRMV_OMP_MIN && blas_omp_should_thread()) {
-            TR *xc = (TR *)malloc((size_t)n * sizeof(TR));
-            if (xc) {
-                for (ptrdiff_t i = 0; i < n; ++i) xc[i] = x[kx + i * incx];
-                if (etrmv_omp_contig(UPLO, TRANS, nounit, n, a, lda, xc, nthreads)) {
-                    for (ptrdiff_t i = 0; i < n; ++i) x[kx + i * incx] = xc[i];
-                    free(xc);
-                    return;
-                }
-                free(xc);
-            }
+            TR *xc = (TR *)blas_scratch_acquire((size_t)n * sizeof(TR));
+            for (ptrdiff_t i = 0; i < n; ++i) xc[i] = x[kx + i * incx];
+            etrmv_omp_contig(UPLO, TRANS, nounit, n, a, lda, xc, nthreads);
+            for (ptrdiff_t i = 0; i < n; ++i) x[kx + i * incx] = xc[i];
+            blas_scratch_release(xc);
+            return;
         }
 #endif
         /* Serial Trans/ConjTrans: gather x to contiguous scratch, run the
@@ -287,93 +279,71 @@ static void etrmv_core(
          * O(n) gather/scatter nets ~7% (0.99 -> ~0.92 vs min(ob,mig)).
          * NoTrans keeps the direct walk: its J-unroll-by-2 strided form
          * already runs at contiguous speed (no headroom — the opposite split
-         * from the solves, where NoTrans is the store-heavy side). malloc
-         * failure falls through to the direct strided walk. */
+         * from the solves, where NoTrans is the store-heavy side). */
         if (TRANS == 'T') {
             enum { ETRMV_STACK_N = 512 };
             TR stackbuf[ETRMV_STACK_N];
             TR *heap = NULL;
             TR *xc = (n <= ETRMV_STACK_N)
                 ? stackbuf
-                : (heap = (TR *)malloc((size_t)n * sizeof(TR)));
-            if (xc) {
-                for (ptrdiff_t i = 0; i < n; ++i) xc[i] = x[kx + i * incx];
-                etrmv_core(uplo, trans, diag, n, a, lda, xc, 1);
-                for (ptrdiff_t i = 0; i < n; ++i) x[kx + i * incx] = xc[i];
-                free(heap);
-                return;
-            }
+                : (heap = (TR *)blas_scratch_acquire((size_t)n * sizeof(TR)));
+            for (ptrdiff_t i = 0; i < n; ++i) xc[i] = x[kx + i * incx];
+            etrmv_core(uplo, trans, diag, n, a, lda, xc, 1);
+            for (ptrdiff_t i = 0; i < n; ++i) x[kx + i * incx] = xc[i];
+            blas_scratch_release(heap);
+            return;
         }
-        if (TRANS == 'N') {
-            if (UPLO == 'L') {
-                /* Inner walks backward to match Fortran etrmv.f (DO 70
-                 * I=N,J+1,-1). J-unroll-by-2 (mirrors the incx==1 path):
-                 * fuse columns j and j-1 into one strided-x read-modify-
-                 * write per row i, halving the strided-x traffic that
-                 * dominates this light real scatter — the residual int->
-                 * ptrdiff_t regression on the un-unrolled single-column
-                 * form (the running-index hoist made it WORSE; halving x
-                 * traffic is the real lever). Sub-class C / Rule 21. */
-                ptrdiff_t j = n - 1;
-                for (; j - 1 >= 0; j -= 2) {
-                    const TR t0 = x[kx + j * incx];
-                    const TR t1 = x[kx + (j - 1) * incx];
-                    const TR *a0 = &A_(0, j);
-                    const TR *a1 = &A_(0, j - 1);
-                    for (ptrdiff_t i = n - 1; i > j; --i)
-                        x[kx + i * incx] = (x[kx + i * incx] + t0 * a0[i]) + t1 * a1[i];
-                    TR xj = nounit ? t0 * a0[j] : t0;
-                    x[kx + j * incx] = xj + t1 * a1[j];
-                    if (nounit) x[kx + (j - 1) * incx] = t1 * a1[j - 1];
+        /* NoTrans: direct strided walk. */
+        if (UPLO == 'L') {
+            /* Inner walks backward to match Fortran etrmv.f (DO 70
+             * I=N,J+1,-1). J-unroll-by-2 (mirrors the incx==1 path):
+             * fuse columns j and j-1 into one strided-x read-modify-
+             * write per row i, halving the strided-x traffic that
+             * dominates this light real scatter — the residual int->
+             * ptrdiff_t regression on the un-unrolled single-column
+             * form (the running-index hoist made it WORSE; halving x
+             * traffic is the real lever). Sub-class C / Rule 21. */
+            ptrdiff_t j = n - 1;
+            for (; j - 1 >= 0; j -= 2) {
+                const TR t0 = x[kx + j * incx];
+                const TR t1 = x[kx + (j - 1) * incx];
+                const TR *a0 = &A_(0, j);
+                const TR *a1 = &A_(0, j - 1);
+                for (ptrdiff_t i = n - 1; i > j; --i)
+                    x[kx + i * incx] = (x[kx + i * incx] + t0 * a0[i]) + t1 * a1[i];
+                TR xj = nounit ? t0 * a0[j] : t0;
+                x[kx + j * incx] = xj + t1 * a1[j];
+                if (nounit) x[kx + (j - 1) * incx] = t1 * a1[j - 1];
+            }
+            for (; j >= 0; --j) {
+                const TR temp = x[kx + j * incx];
+                if (temp != zero) {
+                    const TR *aj = &A_(0, j);
+                    for (ptrdiff_t i = n - 1; i > j; --i) x[kx + i * incx] += temp * aj[i];
                 }
-                for (; j >= 0; --j) {
-                    const TR temp = x[kx + j * incx];
-                    if (temp != zero) {
-                        const TR *aj = &A_(0, j);
-                        for (ptrdiff_t i = n - 1; i > j; --i) x[kx + i * incx] += temp * aj[i];
-                    }
-                    if (nounit) x[kx + j * incx] *= A_(j, j);
-                }
-            } else {
-                /* UNN: symmetric j-unroll-by-2 (fuse columns j and j+1). */
-                ptrdiff_t j = 0;
-                for (; j + 1 < n; j += 2) {
-                    const TR t0 = x[kx + j * incx];
-                    const TR t1 = x[kx + (j + 1) * incx];
-                    const TR *a0 = &A_(0, j);
-                    const TR *a1 = &A_(0, j + 1);
-                    for (ptrdiff_t i = 0; i < j; ++i)
-                        x[kx + i * incx] = (x[kx + i * incx] + t0 * a0[i]) + t1 * a1[i];
-                    TR xj = nounit ? t0 * a0[j] : t0;
-                    x[kx + j * incx] = xj + t1 * a1[j];
-                    if (nounit) x[kx + (j + 1) * incx] = t1 * a1[j + 1];
-                }
-                for (; j < n; ++j) {
-                    const TR temp = x[kx + j * incx];
-                    if (temp != zero) {
-                        const TR *aj = &A_(0, j);
-                        for (ptrdiff_t i = 0; i < j; ++i) x[kx + i * incx] += temp * aj[i];
-                    }
-                    if (nounit) x[kx + j * incx] *= A_(j, j);
-                }
+                if (nounit) x[kx + j * incx] *= A_(j, j);
             }
         } else {
-            if (UPLO == 'L') {
-                for (ptrdiff_t j = 0; j < n; ++j) {
-                    TR temp = x[kx + j * incx];
-                    if (nounit) temp *= A_(j, j);
-                    for (ptrdiff_t i = j + 1; i < n; ++i) temp += A_(i, j) * x[kx + i * incx];
-                    x[kx + j * incx] = temp;
+            /* UNN: symmetric j-unroll-by-2 (fuse columns j and j+1). */
+            ptrdiff_t j = 0;
+            for (; j + 1 < n; j += 2) {
+                const TR t0 = x[kx + j * incx];
+                const TR t1 = x[kx + (j + 1) * incx];
+                const TR *a0 = &A_(0, j);
+                const TR *a1 = &A_(0, j + 1);
+                for (ptrdiff_t i = 0; i < j; ++i)
+                    x[kx + i * incx] = (x[kx + i * incx] + t0 * a0[i]) + t1 * a1[i];
+                TR xj = nounit ? t0 * a0[j] : t0;
+                x[kx + j * incx] = xj + t1 * a1[j];
+                if (nounit) x[kx + (j + 1) * incx] = t1 * a1[j + 1];
+            }
+            for (; j < n; ++j) {
+                const TR temp = x[kx + j * incx];
+                if (temp != zero) {
+                    const TR *aj = &A_(0, j);
+                    for (ptrdiff_t i = 0; i < j; ++i) x[kx + i * incx] += temp * aj[i];
                 }
-            } else {
-                /* Inner walks backward to match Fortran reference
-                 * (DO 110 I = J-1,1,-1). Sub-class D / Rule 21. */
-                for (ptrdiff_t j = n - 1; j >= 0; --j) {
-                    TR temp = x[kx + j * incx];
-                    if (nounit) temp *= A_(j, j);
-                    for (ptrdiff_t i = j - 1; i >= 0; --i) temp += A_(i, j) * x[kx + i * incx];
-                    x[kx + j * incx] = temp;
-                }
+                if (nounit) x[kx + j * incx] *= A_(j, j);
             }
         }
     }

@@ -13,6 +13,7 @@
 #include <omp.h>
 #include "../common/blas_omp.h"
 #endif
+#include "../common/blas_alloc.h"
 #include "../common/epblas_facade.h"
 
 typedef __float128 TR;
@@ -24,8 +25,8 @@ typedef __float128 TR;
  * each OUTPUT row is an independent band dot, so the threaded path gives thread
  * t a disjoint row range, gathers into a shared scratch y (one barrier), then
  * copies its range back to x. Quad is compute-bound under libquadmath so the
- * heavy band dot amortizes the fork/malloc/barrier almost immediately -> break-
- * even far below the fp80 etbmv's 768/1024. Faithful port of kind10 etbmv's
+ * heavy band dot amortizes the fork/scratch-allocation/barrier almost
+ * immediately -> break-even far below the fp80 etbmv's 768/1024. Faithful port of kind10 etbmv's
  * threaded path; the serial Netlib sweep stays unchanged. */
 #ifndef QTBMV_OMP_MIN
 #define QTBMV_OMP_MIN 128
@@ -245,13 +246,11 @@ __attribute__((noinline)) static ptrdiff_t qtbmv_omp(
     const TR *xptr = x;
     TR *xbuf = NULL;
     if (incx != 1) {
-        xbuf = (TR *)malloc((size_t)n * sizeof(TR));
-        if (!xbuf) return 0;
+        xbuf = (TR *)blas_scratch_acquire((size_t)n * sizeof(TR));
         for (ptrdiff_t i = 0; i < n; ++i) xbuf[i] = x[i * incx];
         xptr = xbuf;
     }
-    TR *y = (TR *)malloc((size_t)n * sizeof(TR));
-    if (!y) { free(xbuf); return 0; }
+    TR *y = (TR *)blas_scratch_acquire((size_t)n * sizeof(TR));
 
     #pragma omp parallel num_threads(nthreads)
     {
@@ -264,7 +263,7 @@ __attribute__((noinline)) static ptrdiff_t qtbmv_omp(
         else           for (ptrdiff_t i = lo; i < hi; ++i) x[i * incx] = y[i];
     }
 
-    free(y); free(xbuf);
+    blas_scratch_release(y); blas_scratch_release(xbuf);
     return 1;
 }
 #endif /* _OPENMP */

@@ -12,6 +12,7 @@
 #include <omp.h>
 #include "../common/blas_omp.h"
 #endif
+#include "../common/blas_alloc.h"
 #include "../common/epblas_facade.h"
 
 #define QSPR_OMP_MIN 64
@@ -76,7 +77,7 @@ void qspr_core(
 
     /* General stride: gather x into contiguous scratch and run the stride-1 core
      * (which threads).  x read-only (only ap written), no scatter-back; O(N)
-     * gather vs O(N^2) work.  Direct strided walk is the alloc-failure fallback.
+     * gather vs O(N^2) work.
      * See project_l2_strided_gather. */
     {
         const ptrdiff_t kx0 = (incx < 0) ? -(n - 1) * incx : 0;
@@ -91,51 +92,13 @@ void qspr_core(
         if (n <= QSPR_STACK_N) {
             xc = stackbuf;
         } else {
-            heap = (TR *)malloc((size_t)n * sizeof(TR));
+            heap = (TR *)blas_scratch_acquire((size_t)n * sizeof(TR));
             xc = heap;
         }
-        if (xc) {
-            ptrdiff_t ix = kx0;
-            for (ptrdiff_t k = 0; k < n; ++k) { xc[k] = x[ix]; ix += incx; }
-            qspr_contig(UPLO, n, alpha, xc, ap);
-            free(heap);
-            return;
-        }
-        free(heap);
-    }
-
-    {
-        ptrdiff_t kx = (incx < 0) ? -(n - 1) * incx : 0;
-        ptrdiff_t kk = 0;
-        if (UPLO == 'U') {
-            ptrdiff_t jx = kx;
-            for (ptrdiff_t j = 0; j < n; ++j) {
-                if (x[jx] != zero) {
-                    const TR tmp = alpha * x[jx];
-                    ptrdiff_t ix = kx;
-                    for (ptrdiff_t k = kk; k < kk + j + 1; ++k) {
-                        ap[k] += x[ix] * tmp;
-                        ix += incx;
-                    }
-                }
-                jx += incx;
-                kk += j + 1;
-            }
-        } else {
-            ptrdiff_t jx = kx;
-            for (ptrdiff_t j = 0; j < n; ++j) {
-                if (x[jx] != zero) {
-                    const TR tmp = alpha * x[jx];
-                    ptrdiff_t ix = jx;
-                    for (ptrdiff_t k = kk; k < kk + n - j; ++k) {
-                        ap[k] += x[ix] * tmp;
-                        ix += incx;
-                    }
-                }
-                jx += incx;
-                kk += n - j;
-            }
-        }
+        ptrdiff_t ix = kx0;
+        for (ptrdiff_t k = 0; k < n; ++k) { xc[k] = x[ix]; ix += incx; }
+        qspr_contig(UPLO, n, alpha, xc, ap);
+        blas_scratch_release(heap);
     }
 }
 

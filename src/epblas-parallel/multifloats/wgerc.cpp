@@ -13,6 +13,7 @@
 #include "mf_simd_exact.h"
 #include <immintrin.h>
 #endif
+#include "../common/blas_alloc.h"
 #ifdef _OPENMP
 #include <omp.h>
 #include "../common/blas_omp.h"
@@ -50,10 +51,10 @@ static void wgerc_contig_simd(std::ptrdiff_t m, std::ptrdiff_t n, TC alpha, TC *
                               const TC *x, const TC *y)
 {
         const std::size_t M_pad = (static_cast<std::size_t>(m) + 3) & ~static_cast<std::size_t>(3);
-        double *x_rh = static_cast<double *>(std::aligned_alloc(32, M_pad * sizeof(double)));
-        double *x_rl = static_cast<double *>(std::aligned_alloc(32, M_pad * sizeof(double)));
-        double *x_ih = static_cast<double *>(std::aligned_alloc(32, M_pad * sizeof(double)));
-        double *x_il = static_cast<double *>(std::aligned_alloc(32, M_pad * sizeof(double)));
+        double *x_rh = static_cast<double *>(blas_scratch_acquire(M_pad * sizeof(double)));
+        double *x_rl = static_cast<double *>(blas_scratch_acquire(M_pad * sizeof(double)));
+        double *x_ih = static_cast<double *>(blas_scratch_acquire(M_pad * sizeof(double)));
+        double *x_il = static_cast<double *>(blas_scratch_acquire(M_pad * sizeof(double)));
         for (std::ptrdiff_t i = 0; i < m; ++i) {
             x_rh[i] = x[i].re.limbs[0]; x_rl[i] = x[i].re.limbs[1];
             x_ih[i] = x[i].im.limbs[0]; x_il[i] = x[i].im.limbs[1];
@@ -93,7 +94,7 @@ static void wgerc_contig_simd(std::ptrdiff_t m, std::ptrdiff_t n, TC alpha, TC *
             TC *ajs = &A_(0, j);
             for (; i < m; ++i) ajs[i] = cadd(ajs[i], cmul(t, x[i]));
         }
-        std::free(x_rh); std::free(x_rl); std::free(x_ih); std::free(x_il);
+        blas_scratch_release(x_rh); blas_scratch_release(x_rl); blas_scratch_release(x_ih); blas_scratch_release(x_il);
 }
 #pragma GCC pop_options
 #endif  /* MBLAS_SIMD_DD */

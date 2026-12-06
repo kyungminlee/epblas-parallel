@@ -6,8 +6,7 @@
  *   xher2k_serial.c    The pure single-thread Hermitian rank-2k update (no
  *                      OpenMP). Owns the fused serial packed-GEMM driver plus
  *                      the internal serial entry `xher2k_serial`. Called
- *                      directly by xher2k_ as its OOM fallback / nesting
- *                      delegate.
+ *                      directly by xher2k_ as its nesting delegate.
  *
  *   xher2k_parallel.c  The public Fortran entry `xher2k_` — threading only.
  *                      Fans the same pieces across an OpenMP team (two shared

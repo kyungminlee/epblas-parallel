@@ -12,6 +12,7 @@
 #include <omp.h>
 #include "../common/blas_omp.h"
 #endif
+#include "../common/blas_alloc.h"
 #include "../common/epblas_facade.h"
 
 #define QSYR2_OMP_MIN 64
@@ -114,24 +115,21 @@ void qsyr2_core(
         if (n <= QSYR2_STACK_N) {
             xc = stackbuf; yc = stackbuf + n;
         } else {
-            heap = (TR *)malloc((size_t)2 * n * sizeof(TR));
-            xc = heap; yc = heap ? heap + n : NULL;
+            heap = (TR *)blas_scratch_acquire((size_t)2 * n * sizeof(TR));
+            xc = heap; yc = heap + n;
         }
-        if (xc && yc) {
-            ptrdiff_t ix = kx, iy = ky;
-            for (ptrdiff_t k = 0; k < n; ++k) {
-                xc[k] = x[ix]; yc[k] = y[iy];
-                ix += incx; iy += incy;
-            }
-            qsyr2_contig(UPLO, n, alpha, xc, yc, a, lda);
-            free(heap);
-            return;
+        ptrdiff_t ix = kx, iy = ky;
+        for (ptrdiff_t k = 0; k < n; ++k) {
+            xc[k] = x[ix]; yc[k] = y[iy];
+            ix += incx; iy += incy;
         }
-        free(heap);
+        qsyr2_contig(UPLO, n, alpha, xc, yc, a, lda);
+        blas_scratch_release(heap);
+        return;
     }
 
-    /* Direct strided walk: the serial path (gather not worth it) and the
-     * alloc-failure fallback for the threaded path.  Small-N associativity gate
+    /* Direct strided walk: the serial path (gather not worth it).  Small-N
+     * associativity gate
      * is DIRECTION-dependent here (unlike the contig core's unconditional
      * product-first): at N=128 the fastest reference flips with the x/y walk
      * direction, and __addtf3's data-dependent normalize branch tracks it —

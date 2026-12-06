@@ -23,6 +23,7 @@
 #include <omp.h>
 #include "../common/blas_omp.h"
 #endif
+#include "../common/blas_alloc.h"
 #include "../common/epblas_facade.h"
 
 typedef __float128 TR;
@@ -90,8 +91,7 @@ static bool qtrmv_omp(bool upper, bool trans_t, bool nounit, ptrdiff_t n, ptrdif
     if (trans_t) {
         /* TRANS='T': each j writes a single x[j] (dot of column j with x). All
          * threads read x then write disjoint y_buf[j] — own j, no overlap. */
-        TR *y_buf = (TR *)malloc((size_t)n * sizeof(TR));
-        if (!y_buf) return 0;
+        TR *y_buf = (TR *)blas_scratch_acquire((size_t)n * sizeof(TR));
         #pragma omp parallel num_threads(nthreads)
         {
             if (!upper) {
@@ -118,7 +118,7 @@ static bool qtrmv_omp(bool upper, bool trans_t, bool nounit, ptrdiff_t n, ptrdif
             #pragma omp for schedule(static)
             for (ptrdiff_t i = 0; i < n; ++i) x[i] = y_buf[i];
         }
-        free(y_buf);
+        blas_scratch_release(y_buf);
         return 1;
     } else {
         /* TRANS='N': per-thread y_priv + reduction (cross-thread overlapping writes).
@@ -126,18 +126,17 @@ static bool qtrmv_omp(bool upper, bool trans_t, bool nounit, ptrdiff_t n, ptrdif
          * (qtrmv_blkrange) so each thread streams one sequential block of the
          * matrix instead of cyclically scattered columns; Lower NoTrans and small
          * N keep the cyclic schedule(static,1) (already beats ob there). */
-        TR *y_priv_all = (TR *)calloc((size_t)nthreads * (size_t)n, sizeof(TR));
-        if (!y_priv_all) return 0;
+        TR *y_priv_all = (TR *)blas_scratch_acquire_zeroed((size_t)nthreads * (size_t)n, sizeof(TR));
         ptrdiff_t *rng = NULL;
         if (upper && n >= QTRMV_BLOCK_MIN) {
-            rng = (ptrdiff_t *)malloc(((size_t)nthreads + 1) * sizeof(ptrdiff_t));
-            if (rng) qtrmv_blkrange(n, nthreads, rng);
+            rng = (ptrdiff_t *)blas_scratch_acquire(((size_t)nthreads + 1) * sizeof(ptrdiff_t));
+            qtrmv_blkrange(n, nthreads, rng);
         }
         const bool blk = (rng != NULL);
         #pragma omp parallel num_threads(nthreads)
         {
             const ptrdiff_t tid = blas_omp_thread_num();
-            TR *y_priv = &y_priv_all[(size_t)tid * n];  /* calloc-zeroed */
+            TR *y_priv = &y_priv_all[(size_t)tid * n];  /* zero-initialized */
             if (!upper) {
                 #pragma omp for schedule(static, 1)
                 for (ptrdiff_t j = 0; j < n; ++j) {
@@ -178,8 +177,8 @@ static bool qtrmv_omp(bool upper, bool trans_t, bool nounit, ptrdiff_t n, ptrdif
                 x[i] = s;
             }
         }
-        free(rng);
-        free(y_priv_all);
+        blas_scratch_release(rng);
+        blas_scratch_release(y_priv_all);
         return 1;
     }
 }
@@ -254,16 +253,14 @@ void qtrmv_core(
          * lives in one place (qtrmv_omp) and the serial strided code below
          * stays byte-for-byte unchanged. */
         if (n >= QTRMV_OMP_MIN && blas_omp_should_thread()) {
-            TR *xc = (TR *)malloc((size_t)n * sizeof(TR));
-            if (xc) {
-                for (ptrdiff_t i = 0; i < n; ++i) xc[i] = x[kx + i * incx];
-                if (qtrmv_omp(UPLO == 'U', TRANS == 'T', nounit, n, lda, a, xc)) {
-                    for (ptrdiff_t i = 0; i < n; ++i) x[kx + i * incx] = xc[i];
-                    free(xc);
-                    return;
-                }
-                free(xc);
+            TR *xc = (TR *)blas_scratch_acquire((size_t)n * sizeof(TR));
+            for (ptrdiff_t i = 0; i < n; ++i) xc[i] = x[kx + i * incx];
+            if (qtrmv_omp(UPLO == 'U', TRANS == 'T', nounit, n, lda, a, xc)) {
+                for (ptrdiff_t i = 0; i < n; ++i) x[kx + i * incx] = xc[i];
+                blas_scratch_release(xc);
+                return;
             }
+            blas_scratch_release(xc);
         }
 #endif
         if (TRANS == 'N') {

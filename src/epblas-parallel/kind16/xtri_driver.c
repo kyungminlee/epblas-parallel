@@ -19,6 +19,7 @@
 
 #include "xl3_complex.h"
 #include "../common/blas_omp.h"
+#include "../common/blas_alloc.h"
 #include <quadmath.h>
 #include <stddef.h>
 #include <stdbool.h>
@@ -503,16 +504,14 @@ void xtrsm_packed(bool lside, bool upper, bool trans, bool conj, bool unit,
      * thread-local arena on the calling thread; only the small pointer
      * arrays stay per-call. See blas_pack_arena.h for why the arena
      * outlives the call. */
-    T **Ap_arr = calloc((size_t)nthreads, sizeof(T *));
-    T **Bp_arr = calloc((size_t)nthreads, sizeof(T *));
-    if (!Ap_arr || !Bp_arr) { free(Ap_arr); free(Bp_arr); return; }
+    T **Ap_arr = blas_scratch_acquire_zeroed((size_t)nthreads, sizeof(T *));
+    T **Bp_arr = blas_scratch_acquire_zeroed((size_t)nthreads, sizeof(T *));
     const size_t ap_al = (ap_bytes + 63) & ~(size_t)63;
     const size_t bp_al = (bp_bytes + 63) & ~(size_t)63;
     static __thread T *g_pack = NULL;
     static __thread size_t g_pack_cap = 0;
     const size_t need = (size_t)nthreads * (ap_al + bp_al);
     g_pack = blas_pack_arena_reserve(g_pack, &g_pack_cap, need);
-    if (!g_pack) { free(Ap_arr); free(Bp_arr); return; }
     for (ptrdiff_t t = 0; t < nthreads; ++t) {
         Ap_arr[t] = (T *)(void *)((char *)g_pack + (size_t)t * (ap_al + bp_al));
         Bp_arr[t] = (T *)(void *)((char *)g_pack + (size_t)t * (ap_al + bp_al) + ap_al);
@@ -560,6 +559,6 @@ void xtrsm_packed(bool lside, bool upper, bool trans, bool conj, bool unit,
         }
     }
 
-    free(Ap_arr);
-    free(Bp_arr);
+    blas_scratch_release(Ap_arr);
+    blas_scratch_release(Bp_arr);
 }

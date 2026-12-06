@@ -110,7 +110,7 @@ static void etrsm_core(
      * num_threads() is a request and a short team makes each band wider than
      * chunk. At N=64 the unbounded sizes were ~1MB Ap + ~2MB Bp (both past
      * glibc's 128KB mmap threshold → a per-call mmap/munmap + page-zeroing,
-     * ×nthreads) for a 64×64 corner; bounding keeps them in the malloc arena
+     * ×nthreads) for a 64×64 corner; bounding keeps them in the allocator's arena
      * and is a no-op once the dims exceed the blocks. */
     const ptrdiff_t mc_eff = (MC < m)     ? MC : m;
     const ptrdiff_t kc_eff = (KC < K_eff) ? KC : K_eff;
@@ -120,19 +120,16 @@ static void etrsm_core(
 
     /* Per-thread Ap/Bp scratch, carved BEFORE the region from a persistent
      * grow-only thread-local arena on the calling thread. Pre-carving keeps
-     * the failure path simple and race-free; only the small pointer arrays
-     * stay per-call. See blas_pack_arena.h for why the arena outlives the
+     * the carve race-free; only the small pointer arrays stay per-call. See blas_pack_arena.h for why the arena outlives the
      * call. */
-    TR **Ap_arr = calloc((size_t)nthreads, sizeof(TR *));
-    TR **Bp_arr = calloc((size_t)nthreads, sizeof(TR *));
-    if (!Ap_arr || !Bp_arr) { free(Ap_arr); free(Bp_arr); return; }
+    TR **Ap_arr = (TR **)blas_scratch_acquire_zeroed((size_t)nthreads, sizeof(TR *));
+    TR **Bp_arr = (TR **)blas_scratch_acquire_zeroed((size_t)nthreads, sizeof(TR *));
     const size_t ap_al = ((ap_bytes + 63) & ~(size_t)63) + ETRI_PACK_GUARD;
     const size_t bp_al = ((bp_bytes + 63) & ~(size_t)63) + ETRI_PACK_GUARD;
     static __thread TR *g_pack = NULL;
     static __thread size_t g_pack_cap = 0;
     const size_t need = (size_t)nthreads * (ap_al + bp_al);
     g_pack = blas_pack_arena_reserve(g_pack, &g_pack_cap, need);
-    if (!g_pack) { free(Ap_arr); free(Bp_arr); return; }
     for (ptrdiff_t t = 0; t < nthreads; ++t) {
         Ap_arr[t] = (TR *)(void *)((char *)g_pack + (size_t)t * (ap_al + bp_al));
         Bp_arr[t] = (TR *)(void *)((char *)g_pack + (size_t)t * (ap_al + bp_al) + ap_al);
@@ -178,8 +175,8 @@ static void etrsm_core(
         etri_pack_guard_check(Ap_arr[t], ap_bytes, ap_al, "etrsm_parallel Ap");
         etri_pack_guard_check(Bp_arr[t], bp_bytes, bp_al, "etrsm_parallel Bp");
     }
-    free(Ap_arr);
-    free(Bp_arr);
+    blas_scratch_release(Ap_arr);
+    blas_scratch_release(Bp_arr);
 }
 
 EPBLAS_FACADE_TRMM(etrsm, TR)

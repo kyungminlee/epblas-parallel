@@ -638,16 +638,14 @@ void etrmm_serial(
     const size_t bp_al = ((bp_bytes + 63) & ~(size_t)63) + ETRI_PACK_GUARD;
     const size_t need  = ap_al + bp_al;
     g_pack = blas_pack_arena_reserve(g_pack, &g_pack_cap, need);
-    if (g_pack) {
-        TR *Ap = g_pack;
-        TR *Bp = (TR *)(void *)((char *)g_pack + ap_al);
-        etri_pack_guard_poison(Ap, ap_bytes, ap_al);
-        etri_pack_guard_poison(Bp, bp_bytes, bp_al);
-        if (lside) etrmm_L_band(upper, trans, unit, m, 0, n,
-                                MC, KC, NC, a, lda, b, ldb, Ap, Bp);
-        else       etrmm_R_band(upper, trans, unit, n, 0, m,
-                                MC, KC, NC, a, lda, b, ldb, Ap, Bp);
-        etri_pack_guard_check(Ap, ap_bytes, ap_al, "etrmm_serial Ap");
-        etri_pack_guard_check(Bp, bp_bytes, bp_al, "etrmm_serial Bp");
-    }
+    TR *Ap = g_pack;
+    TR *Bp = (TR *)(void *)((char *)g_pack + ap_al);
+    etri_pack_guard_poison(Ap, ap_bytes, ap_al);
+    etri_pack_guard_poison(Bp, bp_bytes, bp_al);
+    if (lside) etrmm_L_band(upper, trans, unit, m, 0, n,
+                            MC, KC, NC, a, lda, b, ldb, Ap, Bp);
+    else       etrmm_R_band(upper, trans, unit, n, 0, m,
+                            MC, KC, NC, a, lda, b, ldb, Ap, Bp);
+    etri_pack_guard_check(Ap, ap_bytes, ap_al, "etrmm_serial Ap");
+    etri_pack_guard_check(Bp, bp_bytes, bp_al, "etrmm_serial Bp");
 }

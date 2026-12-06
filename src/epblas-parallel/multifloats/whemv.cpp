@@ -17,6 +17,7 @@
 #include <immintrin.h>
 #endif
 #include "mf_dispatch.h"   /* mf_have_avx2_fma() runtime gate */
+#include "../common/blas_alloc.h"
 #if defined(_OPENMP) && defined(MBLAS_SIMD_DD)
 #include <cstring>
 #include <omp.h>
@@ -206,8 +207,7 @@ __attribute__((noinline)) static bool whemv_omp(
     const std::size_t N_pad = (static_cast<std::size_t>(n) + 3) & ~static_cast<std::size_t>(3);
     const std::size_t per = 4 * N_pad;
     double *pool = static_cast<double *>(
-        std::aligned_alloc(32, static_cast<std::size_t>(ncpu) * per * sizeof(double)));
-    if (!pool) return false;
+        blas_scratch_acquire(static_cast<std::size_t>(ncpu) * per * sizeof(double)));
     std::memset(pool, 0, static_cast<std::size_t>(ncpu) * per * sizeof(double));
 
     #pragma omp parallel for schedule(static, 1) num_threads(ncpu)
@@ -233,7 +233,7 @@ __attribute__((noinline)) static bool whemv_omp(
             y_ih[k] = yk.im.limbs[0]; y_il[k] = yk.im.limbs[1];
         }
     }
-    std::free(pool);
+    blas_scratch_release(pool);
     return true;
 }
 #endif
@@ -248,14 +248,14 @@ static void whemv_contig(bool lower, std::ptrdiff_t n, const TC *a, std::size_t 
 #ifdef MBLAS_SIMD_DD
     if (mf_have_avx2_fma()) {
     const std::size_t N_pad = (static_cast<std::size_t>(n) + 3) & ~static_cast<std::size_t>(3);
-    double *x_rh = static_cast<double *>(std::aligned_alloc(32, N_pad * sizeof(double)));
-    double *x_rl = static_cast<double *>(std::aligned_alloc(32, N_pad * sizeof(double)));
-    double *x_ih = static_cast<double *>(std::aligned_alloc(32, N_pad * sizeof(double)));
-    double *x_il = static_cast<double *>(std::aligned_alloc(32, N_pad * sizeof(double)));
-    double *y_rh = static_cast<double *>(std::aligned_alloc(32, N_pad * sizeof(double)));
-    double *y_rl = static_cast<double *>(std::aligned_alloc(32, N_pad * sizeof(double)));
-    double *y_ih = static_cast<double *>(std::aligned_alloc(32, N_pad * sizeof(double)));
-    double *y_il = static_cast<double *>(std::aligned_alloc(32, N_pad * sizeof(double)));
+    double *x_rh = static_cast<double *>(blas_scratch_acquire(N_pad * sizeof(double)));
+    double *x_rl = static_cast<double *>(blas_scratch_acquire(N_pad * sizeof(double)));
+    double *x_ih = static_cast<double *>(blas_scratch_acquire(N_pad * sizeof(double)));
+    double *x_il = static_cast<double *>(blas_scratch_acquire(N_pad * sizeof(double)));
+    double *y_rh = static_cast<double *>(blas_scratch_acquire(N_pad * sizeof(double)));
+    double *y_rl = static_cast<double *>(blas_scratch_acquire(N_pad * sizeof(double)));
+    double *y_ih = static_cast<double *>(blas_scratch_acquire(N_pad * sizeof(double)));
+    double *y_il = static_cast<double *>(blas_scratch_acquire(N_pad * sizeof(double)));
     for (std::ptrdiff_t i = 0; i < n; ++i) {
         x_rh[i] = x[i].re.limbs[0]; x_rl[i] = x[i].re.limbs[1];
         x_ih[i] = x[i].im.limbs[0]; x_il[i] = x[i].im.limbs[1];
@@ -282,8 +282,8 @@ static void whemv_contig(bool lower, std::ptrdiff_t n, const TC *a, std::size_t 
         y[i].re.limbs[0] = y_rh[i]; y[i].re.limbs[1] = y_rl[i];
         y[i].im.limbs[0] = y_ih[i]; y[i].im.limbs[1] = y_il[i];
     }
-    std::free(x_rh); std::free(x_rl); std::free(x_ih); std::free(x_il);
-    std::free(y_rh); std::free(y_rl); std::free(y_ih); std::free(y_il);
+    blas_scratch_release(x_rh); blas_scratch_release(x_rl); blas_scratch_release(x_ih); blas_scratch_release(x_il);
+    blas_scratch_release(y_rh); blas_scratch_release(y_rl); blas_scratch_release(y_ih); blas_scratch_release(y_il);
     return;
     }
 #endif

@@ -11,6 +11,7 @@
 #include "mf_simd_exact.h"
 #include <immintrin.h>
 #endif
+#include "../common/blas_alloc.h"
 #ifdef _OPENMP
 #include <omp.h>
 #include "../common/blas_omp.h"
@@ -111,8 +112,8 @@ static void mger_core(
          * already contiguous, so every column update runs the SIMD core. Columns
          * of A are disjoint -> OMP-over-j is race-free. */
         const std::size_t M_pad = (static_cast<std::size_t>(m) + 3) & ~static_cast<std::size_t>(3);
-        double *x_hi = static_cast<double *>(std::aligned_alloc(32, M_pad * sizeof(double)));
-        double *x_lo = static_cast<double *>(std::aligned_alloc(32, M_pad * sizeof(double)));
+        double *x_hi = static_cast<double *>(blas_scratch_acquire(M_pad * sizeof(double)));
+        double *x_lo = static_cast<double *>(blas_scratch_acquire(M_pad * sizeof(double)));
         { std::ptrdiff_t ix = ix0; for (std::ptrdiff_t i = 0; i < m; ++i) { x_hi[i] = x[ix].limbs[0]; x_lo[i] = x[ix].limbs[1]; ix += incx; } }
         for (std::size_t i = static_cast<std::size_t>(m); i < M_pad; ++i) { x_hi[i] = 0.0; x_lo[i] = 0.0; }
 #ifdef _OPENMP
@@ -123,7 +124,7 @@ static void mger_core(
             if (eq0(yj)) continue;
             mger_col_simd(m, x_hi, x_lo, alpha * yj, &A_(0, j));
         }
-        std::free(x_hi); std::free(x_lo);
+        blas_scratch_release(x_hi); blas_scratch_release(x_lo);
         return;
     }
 #endif
@@ -133,10 +134,11 @@ static void mger_core(
     const TR *xp = x;
     TR *x_buf = NULL;
     if (incx != 1) {
-        x_buf = static_cast<TR *>(std::malloc(static_cast<size_t>(m) * sizeof(TR)));
-        if (x_buf) { std::ptrdiff_t ix = ix0; for (std::ptrdiff_t i = 0; i < m; ++i) { x_buf[i] = x[ix]; ix += incx; } xp = x_buf; }
+        x_buf = static_cast<TR *>(blas_scratch_acquire(static_cast<size_t>(m) * sizeof(TR)));
+        std::ptrdiff_t ix = ix0;
+        for (std::ptrdiff_t i = 0; i < m; ++i) { x_buf[i] = x[ix]; ix += incx; }
+        xp = x_buf;
     }
-    const std::ptrdiff_t x_unit = (incx == 1) || (x_buf != NULL);
 #ifdef _OPENMP
     #pragma omp parallel for if(use_omp) schedule(static)
 #endif
@@ -145,11 +147,10 @@ static void mger_core(
         if (!eq0(yj)) {
             const TR t = alpha * yj;
             TR *aj = &A_(0, j);
-            if (x_unit) { for (std::ptrdiff_t i = 0; i < m; ++i) aj[i] = aj[i] + t * xp[i]; }
-            else { std::ptrdiff_t ix = ix0; for (std::ptrdiff_t i = 0; i < m; ++i) { aj[i] = aj[i] + t * x[ix]; ix += incx; } }
+            for (std::ptrdiff_t i = 0; i < m; ++i) aj[i] = aj[i] + t * xp[i];
         }
     }
-    std::free(x_buf);
+    blas_scratch_release(x_buf);
     }
 }
 

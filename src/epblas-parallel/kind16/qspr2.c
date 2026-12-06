@@ -12,6 +12,7 @@
 #include <omp.h>
 #include "../common/blas_omp.h"
 #endif
+#include "../common/blas_alloc.h"
 #include "../common/epblas_facade.h"
 
 #define QSPR2_OMP_MIN 64
@@ -118,20 +119,17 @@ void qspr2_core(
         if (n <= QSPR2_STACK_N) {
             xc = stackbuf; yc = stackbuf + n;
         } else {
-            heap = (TR *)malloc((size_t)2 * n * sizeof(TR));
-            xc = heap; yc = heap ? heap + n : NULL;
+            heap = (TR *)blas_scratch_acquire((size_t)2 * n * sizeof(TR));
+            xc = heap; yc = heap + n;
         }
-        if (xc && yc) {
-            ptrdiff_t ix = kx, iy = ky;
-            for (ptrdiff_t k = 0; k < n; ++k) {
-                xc[k] = x[ix]; yc[k] = y[iy];
-                ix += incx; iy += incy;
-            }
-            qspr2_contig(UPLO, n, alpha, xc, yc, ap);
-            free(heap);
-            return;
+        ptrdiff_t ix = kx, iy = ky;
+        for (ptrdiff_t k = 0; k < n; ++k) {
+            xc[k] = x[ix]; yc[k] = y[iy];
+            ix += incx; iy += incy;
         }
-        free(heap);
+        qspr2_contig(UPLO, n, alpha, xc, yc, ap);
+        blas_scratch_release(heap);
+        return;
     }
 
     /* Direct strided walk: DIRECTION-dependent small-N associativity gate (see

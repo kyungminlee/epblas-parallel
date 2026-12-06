@@ -126,27 +126,20 @@ static void ygemm_core(
                 static __thread TC *g_bt = NULL;
                 static __thread size_t g_bt_cap = 0;
                 g_bt = blas_pack_arena_reserve(g_bt, &g_bt_cap, need);
-                if (g_bt) {
-                    for (ptrdiff_t js0 = js; js0 < je; js0 += chunk_cols) {
-                        const ptrdiff_t jn =
-                            (je - js0 < chunk_cols) ? (je - js0) : chunk_cols;
-                        for (ptrdiff_t j2 = 0; j2 < jn; ++j2) {
-                            TC *btj = &g_bt[(size_t)j2 * k];
-                            for (ptrdiff_t l = 0; l < k; ++l) {
-                                const TC v = b[(size_t)l * ldb + (js0 + j2)];
-                                btj[l] = conj_b ? ~v : v;
-                            }
+                for (ptrdiff_t js0 = js; js0 < je; js0 += chunk_cols) {
+                    const ptrdiff_t jn =
+                        (je - js0 < chunk_cols) ? (je - js0) : chunk_cols;
+                    for (ptrdiff_t j2 = 0; j2 < jn; ++j2) {
+                        TC *btj = &g_bt[(size_t)j2 * k];
+                        for (ptrdiff_t l = 0; l < k; ++l) {
+                            const TC v = b[(size_t)l * ldb + (js0 + j2)];
+                            btj[l] = conj_b ? ~v : v;
                         }
-                        /* Chunk columns are LOCAL [0,jn) in g_bt; C stays at
-                         * its global offset. Threads share nothing. */
-                        ygemm_tn_core(0, jn, m, k, alpha, a, lda, g_bt, k,
-                                      &c[(size_t)js0 * ldc], ldc, conj_a);
                     }
-                } else {
-                    /* Arena failed: strided TT on this slice — same l-order,
-                     * bit-identical, just bandwidth-bound. */
-                    ygemm_tt_core(js, je, m, k, alpha, a, lda, b, ldb,
-                                  c, ldc, conj_a, conj_b);
+                    /* Chunk columns are LOCAL [0,jn) in g_bt; C stays at
+                     * its global offset. Threads share nothing. */
+                    ygemm_tn_core(0, jn, m, k, alpha, a, lda, g_bt, k,
+                                  &c[(size_t)js0 * ldc], ldc, conj_a);
                 }
             }
             return;

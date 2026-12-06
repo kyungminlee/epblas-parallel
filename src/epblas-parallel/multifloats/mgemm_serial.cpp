@@ -19,6 +19,7 @@
 
 #include "mgemm_kernel.h"
 #include "mf_pred.h"
+#include "../common/blas_alloc.h"
 #include "../common/blas_char.h"
 #include <cstdlib>
 #include <cctype>
@@ -402,58 +403,54 @@ extern "C" void mgemm_serial(
     std::ptrdiff_t MC, KC, NC;
     mgemm_choose_blocks(&MC, &KC, &NC);
 
-    TR *Ap = static_cast<TR *>(std::aligned_alloc(
-        64, static_cast<std::size_t>(MC) * KC * sizeof(TR)));
+    TR *Ap = static_cast<TR *>(blas_scratch_acquire(
+        static_cast<std::size_t>(MC) * KC * sizeof(TR)));
 #ifdef MBLAS_SIMD_DD
     /* AVX2/FMA SIMD path at runtime on Haswell+; scalar fallback below is always
      * compiled and taken on pre-Haswell CPUs. See mf_dispatch.h. */
     if (mf_have_avx2_fma()) {
         const std::ptrdiff_t W_simd = mgemm_simd_pack_W();
         const std::ptrdiff_t NC_pad = ((NC + W_simd - 1) / W_simd) * W_simd;
-        double *Bp_hi = static_cast<double *>(std::aligned_alloc(
-            64, static_cast<std::size_t>(KC) * NC_pad * sizeof(double)));
-        double *Bp_lo = static_cast<double *>(std::aligned_alloc(
-            64, static_cast<std::size_t>(KC) * NC_pad * sizeof(double)));
-        if (Ap && Bp_hi && Bp_lo) {
-            for (std::ptrdiff_t jc = 0; jc < n; jc += NC) {
-                const std::ptrdiff_t jb = (n - jc < NC) ? (n - jc) : NC;
-                for (std::ptrdiff_t pc = 0; pc < k; pc += KC) {
-                    const std::ptrdiff_t pb = (k - pc < KC) ? (k - pc) : KC;
-                    mgemm_pack_B_soa(b, ldb, pc, jc, pb, jb, tb, Bp_hi, Bp_lo);
-                    for (std::ptrdiff_t ic = 0; ic < m; ic += MC) {
-                        const std::ptrdiff_t ib = (m - ic < MC) ? (m - ic) : MC;
-                        mgemm_pack_A(a, lda, ic, pc, ib, pb, ta, Ap);
-                        mgemm_inner_kernel_simd(ib, jb, pb, alpha, Ap, Bp_hi, Bp_lo,
-                                                &c[static_cast<std::size_t>(jc) * ldc + ic],
-                                                ldc);
-                    }
-                }
-            }
-        }
-        std::free(Ap);
-        std::free(Bp_hi);
-        std::free(Bp_lo);
-        return;
-    }
-#endif /* MBLAS_SIMD_DD */
-    TR *Bp = static_cast<TR *>(std::aligned_alloc(
-        64, static_cast<std::size_t>(KC) * NC * sizeof(TR)));
-    if (Ap && Bp) {
+        double *Bp_hi = static_cast<double *>(blas_scratch_acquire(
+            static_cast<std::size_t>(KC) * NC_pad * sizeof(double)));
+        double *Bp_lo = static_cast<double *>(blas_scratch_acquire(
+            static_cast<std::size_t>(KC) * NC_pad * sizeof(double)));
         for (std::ptrdiff_t jc = 0; jc < n; jc += NC) {
             const std::ptrdiff_t jb = (n - jc < NC) ? (n - jc) : NC;
             for (std::ptrdiff_t pc = 0; pc < k; pc += KC) {
                 const std::ptrdiff_t pb = (k - pc < KC) ? (k - pc) : KC;
-                mgemm_pack_B(b, ldb, pc, jc, pb, jb, tb, Bp);
+                mgemm_pack_B_soa(b, ldb, pc, jc, pb, jb, tb, Bp_hi, Bp_lo);
                 for (std::ptrdiff_t ic = 0; ic < m; ic += MC) {
                     const std::ptrdiff_t ib = (m - ic < MC) ? (m - ic) : MC;
                     mgemm_pack_A(a, lda, ic, pc, ib, pb, ta, Ap);
-                    mgemm_inner_kernel(ib, jb, pb, alpha, Ap, Bp,
-                                       &c[static_cast<std::size_t>(jc) * ldc + ic],
-                                       ldc);
+                    mgemm_inner_kernel_simd(ib, jb, pb, alpha, Ap, Bp_hi, Bp_lo,
+                                            &c[static_cast<std::size_t>(jc) * ldc + ic],
+                                            ldc);
                 }
             }
         }
+        blas_scratch_release(Ap);
+        blas_scratch_release(Bp_hi);
+        blas_scratch_release(Bp_lo);
+        return;
     }
-    std::free(Ap);
-    std::free(Bp);
+#endif /* MBLAS_SIMD_DD */
+    TR *Bp = static_cast<TR *>(blas_scratch_acquire(
+        static_cast<std::size_t>(KC) * NC * sizeof(TR)));
+    for (std::ptrdiff_t jc = 0; jc < n; jc += NC) {
+        const std::ptrdiff_t jb = (n - jc < NC) ? (n - jc) : NC;
+        for (std::ptrdiff_t pc = 0; pc < k; pc += KC) {
+            const std::ptrdiff_t pb = (k - pc < KC) ? (k - pc) : KC;
+            mgemm_pack_B(b, ldb, pc, jc, pb, jb, tb, Bp);
+            for (std::ptrdiff_t ic = 0; ic < m; ic += MC) {
+                const std::ptrdiff_t ib = (m - ic < MC) ? (m - ic) : MC;
+                mgemm_pack_A(a, lda, ic, pc, ib, pb, ta, Ap);
+                mgemm_inner_kernel(ib, jb, pb, alpha, Ap, Bp,
+                                   &c[static_cast<std::size_t>(jc) * ldc + ic],
+                                   ldc);
+            }
+        }
+    }
+    blas_scratch_release(Ap);
+    blas_scratch_release(Bp);
 }

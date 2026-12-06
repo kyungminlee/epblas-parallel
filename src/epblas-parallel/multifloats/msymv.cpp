@@ -19,6 +19,7 @@
 #include <immintrin.h>
 #endif
 #include "mf_dispatch.h"   /* mf_have_avx2_fma() runtime gate */
+#include "../common/blas_alloc.h"
 #if defined(_OPENMP) && defined(MBLAS_SIMD_DD)
 #include <cstring>
 #include <omp.h>
@@ -194,8 +195,7 @@ __attribute__((noinline)) static bool msymv_omp(
     const std::size_t N_pad = (static_cast<std::size_t>(n) + 3) & ~static_cast<std::size_t>(3);
     const std::size_t per = 2 * N_pad;
     double *pool = static_cast<double *>(
-        std::aligned_alloc(32, static_cast<std::size_t>(ncpu) * per * sizeof(double)));
-    if (!pool) return false;
+        blas_scratch_acquire(static_cast<std::size_t>(ncpu) * per * sizeof(double)));
     std::memset(pool, 0, static_cast<std::size_t>(ncpu) * per * sizeof(double));
 
     #pragma omp parallel for schedule(static, 1) num_threads(ncpu)
@@ -219,7 +219,7 @@ __attribute__((noinline)) static bool msymv_omp(
             y_hi[k] = yk.limbs[0]; y_lo[k] = yk.limbs[1];
         }
     }
-    std::free(pool);
+    blas_scratch_release(pool);
     return true;
 }
 #endif
@@ -234,10 +234,10 @@ static void msymv_contig(bool lower, std::ptrdiff_t n, const TR *a, std::size_t 
 #ifdef MBLAS_SIMD_DD
     if (mf_have_avx2_fma()) {
     const std::size_t N_pad = (static_cast<std::size_t>(n) + 3) & ~static_cast<std::size_t>(3);
-    double *x_hi = static_cast<double *>(std::aligned_alloc(32, N_pad * sizeof(double)));
-    double *x_lo = static_cast<double *>(std::aligned_alloc(32, N_pad * sizeof(double)));
-    double *y_hi = static_cast<double *>(std::aligned_alloc(32, N_pad * sizeof(double)));
-    double *y_lo = static_cast<double *>(std::aligned_alloc(32, N_pad * sizeof(double)));
+    double *x_hi = static_cast<double *>(blas_scratch_acquire(N_pad * sizeof(double)));
+    double *x_lo = static_cast<double *>(blas_scratch_acquire(N_pad * sizeof(double)));
+    double *y_hi = static_cast<double *>(blas_scratch_acquire(N_pad * sizeof(double)));
+    double *y_lo = static_cast<double *>(blas_scratch_acquire(N_pad * sizeof(double)));
     for (std::ptrdiff_t i = 0; i < n; ++i) {
         x_hi[i] = x[i].limbs[0]; x_lo[i] = x[i].limbs[1];
         y_hi[i] = y[i].limbs[0]; y_lo[i] = y[i].limbs[1];
@@ -256,7 +256,7 @@ static void msymv_contig(bool lower, std::ptrdiff_t n, const TR *a, std::size_t 
     for (std::ptrdiff_t i = 0; i < n; ++i) {
         y[i].limbs[0] = y_hi[i]; y[i].limbs[1] = y_lo[i];
     }
-    std::free(x_hi); std::free(x_lo); std::free(y_hi); std::free(y_lo);
+    blas_scratch_release(x_hi); blas_scratch_release(x_lo); blas_scratch_release(y_hi); blas_scratch_release(y_lo);
     return;
     }
 #endif

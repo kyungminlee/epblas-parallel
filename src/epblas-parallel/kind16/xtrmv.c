@@ -23,6 +23,7 @@
 #include <omp.h>
 #include "../common/blas_omp.h"
 #endif
+#include "../common/blas_alloc.h"
 #include "../common/epblas_facade.h"
 
 typedef __complex128 TC;
@@ -91,18 +92,17 @@ static bool xtrmv_omp(bool upper, bool trans_t, bool conj_a, bool nounit, ptrdif
         /* TRANS='N': per-thread y_priv + reduction (cross-thread overlapping writes).
          * Upper at large N uses a contiguous sqrt-balanced column-slab partition
          * (xtrmv_blkrange); Lower and small N keep cyclic schedule(static,1). */
-        TC *y_priv_all = (TC *)calloc((size_t)nthreads * (size_t)n, sizeof(TC));
-        if (!y_priv_all) return 0;
+        TC *y_priv_all = (TC *)blas_scratch_acquire_zeroed((size_t)nthreads * (size_t)n, sizeof(TC));
         ptrdiff_t *rng = NULL;
         if (upper && n >= XTRMV_BLOCK_MIN) {
-            rng = (ptrdiff_t *)malloc(((size_t)nthreads + 1) * sizeof(ptrdiff_t));
-            if (rng) xtrmv_blkrange(n, nthreads, rng);
+            rng = (ptrdiff_t *)blas_scratch_acquire(((size_t)nthreads + 1) * sizeof(ptrdiff_t));
+            xtrmv_blkrange(n, nthreads, rng);
         }
         const bool blk = (rng != NULL);
         #pragma omp parallel num_threads(nthreads)
         {
             const ptrdiff_t tid = blas_omp_thread_num();
-            TC *y_priv = &y_priv_all[(size_t)tid * n];  /* calloc-zeroed */
+            TC *y_priv = &y_priv_all[(size_t)tid * n];  /* zero-initialized */
             if (!upper) {
                 #pragma omp for schedule(static, 1)
                 for (ptrdiff_t j = 0; j < n; ++j) {
@@ -143,13 +143,12 @@ static bool xtrmv_omp(bool upper, bool trans_t, bool conj_a, bool nounit, ptrdif
                 x[i] = s;
             }
         }
-        free(rng);
-        free(y_priv_all);
+        blas_scratch_release(rng);
+        blas_scratch_release(y_priv_all);
         return 1;
     } else {
         /* TRANS='T'/'C': each j writes its own output slot. */
-        TC *y_buf = (TC *)malloc((size_t)n * sizeof(TC));
-        if (!y_buf) return 0;
+        TC *y_buf = (TC *)blas_scratch_acquire((size_t)n * sizeof(TC));
         #pragma omp parallel num_threads(nthreads)
         {
             if (!upper) {
@@ -178,7 +177,7 @@ static bool xtrmv_omp(bool upper, bool trans_t, bool conj_a, bool nounit, ptrdif
             #pragma omp for schedule(static)
             for (ptrdiff_t i = 0; i < n; ++i) x[i] = y_buf[i];
         }
-        free(y_buf);
+        blas_scratch_release(y_buf);
         return 1;
     }
 }
@@ -261,16 +260,14 @@ void xtrmv_core(
          * lives in one place (xtrmv_omp) and the serial strided code below
          * stays byte-for-byte unchanged. */
         if (n >= XTRMV_OMP_MIN && blas_omp_should_thread()) {
-            TC *xc = (TC *)malloc((size_t)n * sizeof(TC));
-            if (xc) {
-                for (ptrdiff_t i = 0; i < n; ++i) xc[i] = x[kx + i * incx];
-                if (xtrmv_omp(UPLO == 'U', TRANS != 'N', TRANS == 'C', nounit, n, lda, a, xc)) {
-                    for (ptrdiff_t i = 0; i < n; ++i) x[kx + i * incx] = xc[i];
-                    free(xc);
-                    return;
-                }
-                free(xc);
+            TC *xc = (TC *)blas_scratch_acquire((size_t)n * sizeof(TC));
+            for (ptrdiff_t i = 0; i < n; ++i) xc[i] = x[kx + i * incx];
+            if (xtrmv_omp(UPLO == 'U', TRANS != 'N', TRANS == 'C', nounit, n, lda, a, xc)) {
+                for (ptrdiff_t i = 0; i < n; ++i) x[kx + i * incx] = xc[i];
+                blas_scratch_release(xc);
+                return;
             }
+            blas_scratch_release(xc);
         }
 #endif
         if (TRANS == 'N') {

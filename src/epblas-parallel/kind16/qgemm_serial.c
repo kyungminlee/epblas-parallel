@@ -43,6 +43,7 @@
 #include "qgemm_kernel.h"
 #include "../common/blas_char.h"
 #include "../common/blas_math.h"
+#include "../common/blas_alloc.h"
 #include <stdlib.h>
 #include <ctype.h>
 #include <unistd.h>
@@ -244,12 +245,12 @@ void qgemm_macro_kernel(ptrdiff_t ib, ptrdiff_t jb, ptrdiff_t pb, TR alpha,
  *
  * C[i,j] = alpha * sum_l A^op[i,l] B^op[l,j], with A^op[i,l] = a[i*lda+l]
  * (stride-1 along the contraction l) and B^op[l,j] = b[l*ldb+j] (strided by
- * ldb along l). A plain single-accumulator dot per (i,j) — NO aligned_alloc,
- * NO packing pass.
+ * ldb along l). A plain single-accumulator dot per (i,j) — NO scratch
+ * allocation, NO packing pass.
  *
  * Used ONLY for small problems (see QGEMM_TT_UNBLOCK_FLOPS in qgemm_serial /
  * qgemm_core). There the blocked packed path's fixed cost — a multi-MB
- * aligned_alloc of Bp plus a packing sweep — cannot amortize over the few
+ * scratch allocation of Bp plus a packing sweep — cannot amortize over the few
  * flops, and it loses the TT cells to the gfortran reference (par/mig was
  * ~1.04-1.08 at N=64/128). This kernel has neither cost and matches the
  * reference (par/mig ~1.00-1.015), beating ob too.
@@ -350,23 +351,21 @@ void qgemm_serial(
 
     const size_t ap_bytes = (size_t)blas_round_up(MC, MR) * KC * sizeof(TR);
     const size_t bp_bytes = (size_t)KC * blas_round_up(NC, NR) * sizeof(TR);
-    TR *Ap = aligned_alloc(64, (ap_bytes + 63) & ~(size_t)63);
-    TR *Bp = aligned_alloc(64, (bp_bytes + 63) & ~(size_t)63);
-    if (Ap && Bp) {
-        for (ptrdiff_t jc = 0; jc < n; jc += NC) {
-            const ptrdiff_t jb = (n - jc < NC) ? (n - jc) : NC;
-            for (ptrdiff_t pc = 0; pc < k; pc += KC) {
-                const ptrdiff_t pb = (k - pc < KC) ? (k - pc) : KC;
-                qgemm_pack_B(b, ldb, pc, jc, pb, jb, tb, Bp);
-                for (ptrdiff_t ic = 0; ic < m; ic += MC) {
-                    const ptrdiff_t ib = (m - ic < MC) ? (m - ic) : MC;
-                    qgemm_pack_A(a, lda, ic, pc, ib, pb, ta, Ap);
-                    qgemm_macro_kernel(ib, jb, pb, alpha, Ap, Bp,
-                                       &c[(size_t)jc * ldc + ic], ldc);
-                }
+    TR *Ap = blas_scratch_acquire(ap_bytes);
+    TR *Bp = blas_scratch_acquire(bp_bytes);
+    for (ptrdiff_t jc = 0; jc < n; jc += NC) {
+        const ptrdiff_t jb = (n - jc < NC) ? (n - jc) : NC;
+        for (ptrdiff_t pc = 0; pc < k; pc += KC) {
+            const ptrdiff_t pb = (k - pc < KC) ? (k - pc) : KC;
+            qgemm_pack_B(b, ldb, pc, jc, pb, jb, tb, Bp);
+            for (ptrdiff_t ic = 0; ic < m; ic += MC) {
+                const ptrdiff_t ib = (m - ic < MC) ? (m - ic) : MC;
+                qgemm_pack_A(a, lda, ic, pc, ib, pb, ta, Ap);
+                qgemm_macro_kernel(ib, jb, pb, alpha, Ap, Bp,
+                                   &c[(size_t)jc * ldc + ic], ldc);
             }
         }
     }
-    free(Ap);
-    free(Bp);
+    blas_scratch_release(Ap);
+    blas_scratch_release(Bp);
 }

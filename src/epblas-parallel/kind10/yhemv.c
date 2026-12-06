@@ -10,6 +10,7 @@
 #include <stddef.h>
 #include "../common/blas_char.h"
 #include <stdlib.h>
+#include "../common/blas_alloc.h"
 #include <ctype.h>
 #include "../common/epblas_facade.h"
 #include "../common/blas_omp.h"
@@ -116,9 +117,8 @@ static void yhemv_core(
             ptrdiff_t nt = (nthreads > YHEMV_MAX_CPUS) ? YHEMV_MAX_CPUS : nthreads;
             ptrdiff_t range[YHEMV_MAX_CPUS + 1];
             ptrdiff_t num_cpu = yhemv_partition(UPLO == 'U', n, nt, range);
-            TC *buf = (num_cpu > 1)
-                ? (TC *)calloc((size_t)num_cpu * (size_t)n, sizeof(TC)) : NULL;
-            if (buf) {
+            if (num_cpu > 1) {
+                TC *buf = (TC *)blas_scratch_acquire_zeroed((size_t)num_cpu * (size_t)n, sizeof(TC));
                 #pragma omp parallel for schedule(static, 1) num_threads(num_cpu)
                 for (ptrdiff_t t = 0; t < num_cpu; ++t)
                 {
@@ -170,10 +170,9 @@ static void yhemv_core(
                     }
                 }
                 for (ptrdiff_t k = 0; k < n; ++k) y[k] += alpha * target[k];
-                free(buf);
+                blas_scratch_release(buf);
                 return;
             }
-            free(buf);
         }
 #endif
         if (UPLO == 'L') {

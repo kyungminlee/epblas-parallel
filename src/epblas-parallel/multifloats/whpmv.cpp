@@ -8,6 +8,7 @@
 #include "mf_pred.h"
 #include "mf_kernels.h"
 #include "mf_packed.h"
+#include "../common/blas_alloc.h"
 #ifdef _OPENMP
 #include <cstdlib>
 #include <cmath>
@@ -89,8 +90,7 @@ __attribute__((noinline)) static bool whpmv_omp(
                                           WHPMV_MAX_CPUS, range);
     if (num_cpu <= 1) return false;
 
-    TC *buf = static_cast<TC *>(std::calloc((std::size_t)num_cpu * n, sizeof(TC)));
-    if (!buf) return false;
+    TC *buf = static_cast<TC *>(blas_scratch_acquire_zeroed((std::size_t)num_cpu * n, sizeof(TC)));
 
     #pragma omp parallel for schedule(static, 1) num_threads(num_cpu)
     for (std::ptrdiff_t t = 0; t < num_cpu; ++t)
@@ -132,7 +132,7 @@ __attribute__((noinline)) static bool whpmv_omp(
         mf_omp::tri_row_window(t, upper, range, n, from, to);
         for (std::ptrdiff_t k = from; k < to; ++k) y[k] = cadd(y[k], cmul(alpha, slot[k]));
     }
-    std::free(buf);
+    blas_scratch_release(buf);
     return true;
 }
 #endif

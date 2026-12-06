@@ -158,7 +158,6 @@ static void egemm_core(
     const size_t bp_need = (bp_bytes + 63) & ~(size_t)63;
     g_bpack = blas_pack_arena_reserve(g_bpack, &g_bpack_cap, bp_need);
     TR *Bp = g_bpack;
-    if (!Bp) return;
 #ifdef _OPENMP
     #pragma omp parallel
 #endif
@@ -168,40 +167,38 @@ static void egemm_core(
         const size_t ap_need = (ap_bytes + 63) & ~(size_t)63;
         g_apack = blas_pack_arena_reserve(g_apack, &g_apack_cap, ap_need);
         TR *Ap = g_apack;
-        if (Ap) {
-            for (ptrdiff_t jc = 0; jc < n; jc += NC) {
-                const ptrdiff_t jb = (n - jc < NC) ? (n - jc) : NC;
-                for (ptrdiff_t pc = 0; pc < k; pc += KC) {
-                    const ptrdiff_t pb = (k - pc < KC) ? (k - pc) : KC;
+        for (ptrdiff_t jc = 0; jc < n; jc += NC) {
+            const ptrdiff_t jb = (n - jc < NC) ? (n - jc) : NC;
+            for (ptrdiff_t pc = 0; pc < k; pc += KC) {
+                const ptrdiff_t pb = (k - pc < KC) ? (k - pc) : KC;
 #ifdef _OPENMP
-                    /* Threaded: spread the B-pack over the team by NR-col
-                     * panel (each a disjoint Bp region); implicit barrier at
-                     * the `for` makes the fully packed Bp safe below. Serial
-                     * (nthr==1): there is nothing to spread, so take the
-                     * original single packer call — the `omp for` construct
-                     * carries ~1% loop-setup + per-panel call overhead per
-                     * (jc,pc) even with one thread, which regressed the serial
-                     * workhorse. Bit-identical either way. */
-                    if (nthr > 1) {
-                        const ptrdiff_t npb = (jb + NR - 1) / NR;
-                        #pragma omp for schedule(static)
-                        for (ptrdiff_t q = 0; q < npb; ++q)
-                            egemm_pack_B_range(b, ldb, pc, jc, pb, jb, tb, Bp, q, q + 1);
-                    } else
-#endif
-                        egemm_pack_B(b, ldb, pc, jc, pb, jb, tb, Bp);
-#ifdef _OPENMP
+                /* Threaded: spread the B-pack over the team by NR-col
+                 * panel (each a disjoint Bp region); implicit barrier at
+                 * the `for` makes the fully packed Bp safe below. Serial
+                 * (nthr==1): there is nothing to spread, so take the
+                 * original single packer call — the `omp for` construct
+                 * carries ~1% loop-setup + per-panel call overhead per
+                 * (jc,pc) even with one thread, which regressed the serial
+                 * workhorse. Bit-identical either way. */
+                if (nthr > 1) {
+                    const ptrdiff_t npb = (jb + NR - 1) / NR;
                     #pragma omp for schedule(static)
+                    for (ptrdiff_t q = 0; q < npb; ++q)
+                        egemm_pack_B_range(b, ldb, pc, jc, pb, jb, tb, Bp, q, q + 1);
+                } else
 #endif
-                    for (ptrdiff_t ic = 0; ic < m; ic += MC) {
-                        const ptrdiff_t ib = (m - ic < MC) ? (m - ic) : MC;
-                        egemm_pack_A(a, lda, ic, pc, ib, pb, ta, Ap);
-                        egemm_macro_kernel(ib, jb, pb, alpha, Ap, Bp,
-                                           &c[(size_t)jc * ldc + ic], ldc);
-                    }
-                    /* implicit barrier at end of `for` keeps Bp stable
-                     * for the next (jc, pc) iteration. */
+                    egemm_pack_B(b, ldb, pc, jc, pb, jb, tb, Bp);
+#ifdef _OPENMP
+                #pragma omp for schedule(static)
+#endif
+                for (ptrdiff_t ic = 0; ic < m; ic += MC) {
+                    const ptrdiff_t ib = (m - ic < MC) ? (m - ic) : MC;
+                    egemm_pack_A(a, lda, ic, pc, ib, pb, ta, Ap);
+                    egemm_macro_kernel(ib, jb, pb, alpha, Ap, Bp,
+                                       &c[(size_t)jc * ldc + ic], ldc);
                 }
+                /* implicit barrier at end of `for` keeps Bp stable
+                 * for the next (jc, pc) iteration. */
             }
         }
     }

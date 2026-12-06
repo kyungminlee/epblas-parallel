@@ -5,6 +5,7 @@
 
 #include <stddef.h>
 #include <stdlib.h>
+#include "../common/blas_alloc.h"
 #include <stdbool.h>
 #include "../common/blas_char.h"
 #include <ctype.h>
@@ -198,10 +199,9 @@ static void yhpr2_core(
      * stride-1 core — which already beats both refs and threads. x and y are
      * read-only here (only ap is written), so unlike esymv there is no
      * scatter-back. The gather is O(N) against O(N^2) work, so it is free past
-     * tiny N; the strided per-element walk below loses ~4-9% to the references
+     * tiny N; a strided per-element walk loses ~4-9% to the references
      * (placement-bound, see project_l2_strided_gather). Same column-order
-     * accumulation as the direct walk, so bit-identical. Falls back to the
-     * direct strided loop if the scratch allocation fails. */
+     * accumulation as the direct walk, so bit-identical. */
     {
         const ptrdiff_t kx = (incx < 0) ? -(n - 1) * incx : 0;
         const ptrdiff_t ky = (incy < 0) ? -(n - 1) * incy : 0;
@@ -217,64 +217,16 @@ static void yhpr2_core(
         if (n <= YHPR2_STACK_N) {
             xc = stackbuf; yc = stackbuf + n;
         } else {
-            heap = (TC *)malloc((size_t)2 * n * sizeof(TC));
-            xc = heap; yc = heap ? heap + n : NULL;
+            heap = (TC *)blas_scratch_acquire((size_t)2 * n * sizeof(TC));
+            xc = heap; yc = heap + n;
         }
-        if (xc && yc) {
-            ptrdiff_t ix = kx, iy = ky;
-            for (ptrdiff_t k = 0; k < n; ++k) {
-                xc[k] = x[ix]; yc[k] = y[iy];
-                ix += incx; iy += incy;
-            }
-            yhpr2_contig(UPLO, n, alpha, xc, yc, ap);
-            free(heap);
-            return;
+        ptrdiff_t ix = kx, iy = ky;
+        for (ptrdiff_t k = 0; k < n; ++k) {
+            xc[k] = x[ix]; yc[k] = y[iy];
+            ix += incx; iy += incy;
         }
-        free(heap);
-    }
-
-    {
-        ptrdiff_t kx = (incx < 0) ? -(n - 1) * incx : 0;
-        ptrdiff_t ky = (incy < 0) ? -(n - 1) * incy : 0;
-        ptrdiff_t kk = 0;
-        ptrdiff_t jx = kx, jy = ky;
-        if (UPLO == 'U') {
-            for (ptrdiff_t j = 0; j < n; ++j) {
-                if (x[jx] != zero || y[jy] != zero) {
-                    const TC t1 = alpha * cconj(y[jy]);
-                    const TC t2 = cconj(alpha * x[jx]);
-                    ptrdiff_t ix = kx, iy = ky;
-                    for (ptrdiff_t k = kk; k < kk + j; ++k) {
-                        ap[k] += x[ix] * t1 + y[iy] * t2;
-                        ix += incx; iy += incy;
-                    }
-                    ap[kk + j] = (TR)__real__ ap[kk + j] + (TR)__real__ (x[jx] * t1 + y[jy] * t2);
-                } else {
-                    ap[kk + j] = (TR)__real__ ap[kk + j];
-                }
-                jx += incx; jy += incy;
-                kk += j + 1;
-            }
-        } else {
-            /* Direct strided lower walk — now only the malloc-failure fallback;
-             * the common strided path gathers into the contiguous core above. */
-            for (ptrdiff_t j = 0; j < n; ++j) {
-                if (x[jx] != zero || y[jy] != zero) {
-                    const TC t1 = alpha * cconj(y[jy]);
-                    const TC t2 = cconj(alpha * x[jx]);
-                    ptrdiff_t ix = jx, iy = jy;
-                    ap[kk] = (TR)__real__ ap[kk] + (TR)__real__ (x[jx] * t1 + y[jy] * t2);
-                    for (ptrdiff_t k = kk + 1; k < kk + (n - j); ++k) {
-                        ix += incx; iy += incy;
-                        ap[k] += x[ix] * t1 + y[iy] * t2;
-                    }
-                } else {
-                    ap[kk] = (TR)__real__ ap[kk];
-                }
-                jx += incx; jy += incy;
-                kk += n - j;
-            }
-        }
+        yhpr2_contig(UPLO, n, alpha, xc, yc, ap);
+        blas_scratch_release(heap);
     }
 }
 

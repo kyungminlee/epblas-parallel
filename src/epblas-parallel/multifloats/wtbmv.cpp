@@ -11,6 +11,7 @@
 #include <immintrin.h>
 #include "mf_simd_exact.h"   /* faithful real+complex SoA DD vocabulary */
 #endif
+#include "../common/blas_alloc.h"
 #ifdef _OPENMP
 #include <cstdlib>
 #include <omp.h>
@@ -152,18 +153,16 @@ static void wtbmv_rowgather_t_soa(bool upper, bool conj, bool nounit, std::ptrdi
  * skipped exactly as the reference does.  A strided x is gathered into the SoA
  * limb arrays up front and scattered back at the end: the O(N) gather is repaid
  * by the SoA core quartering the O(N*K) band work (the gather-only-helps-with-a
- * -fast-core caveat — gather alone never closed the scalar strided gap). false
- * on alloc fail. */
-static bool wtbmv_notrans_soa(bool upper, bool nounit, std::ptrdiff_t n, std::ptrdiff_t k,
+ * -fast-core caveat — gather alone never closed the scalar strided gap). */
+static void wtbmv_notrans_soa(bool upper, bool nounit, std::ptrdiff_t n, std::ptrdiff_t k,
                               const TC *a, std::ptrdiff_t lda, TC *x, std::ptrdiff_t incx)
 {
     TC *xbase = (incx < 0) ? x - static_cast<std::ptrdiff_t>(n - 1) * incx : x;
     const std::size_t np = (static_cast<std::size_t>(n) + 3) & ~static_cast<std::size_t>(3);
-    double *reh = static_cast<double *>(std::aligned_alloc(32, np * sizeof(double)));
-    double *rel = static_cast<double *>(std::aligned_alloc(32, np * sizeof(double)));
-    double *imh = static_cast<double *>(std::aligned_alloc(32, np * sizeof(double)));
-    double *iml = static_cast<double *>(std::aligned_alloc(32, np * sizeof(double)));
-    if (!reh || !rel || !imh || !iml) { std::free(reh); std::free(rel); std::free(imh); std::free(iml); return false; }
+    double *reh = static_cast<double *>(blas_scratch_acquire(np * sizeof(double)));
+    double *rel = static_cast<double *>(blas_scratch_acquire(np * sizeof(double)));
+    double *imh = static_cast<double *>(blas_scratch_acquire(np * sizeof(double)));
+    double *iml = static_cast<double *>(blas_scratch_acquire(np * sizeof(double)));
     const cvec v{reh, rel, imh, iml};
     for (std::ptrdiff_t i = 0; i < n; ++i) vstore1(v, i, xbase[(std::ptrdiff_t)i * incx]);
     for (std::size_t i = n; i < np; ++i) { reh[i] = rel[i] = imh[i] = iml[i] = 0.0; }
@@ -202,29 +201,26 @@ static bool wtbmv_notrans_soa(bool upper, bool nounit, std::ptrdiff_t n, std::pt
     }
 
     for (std::ptrdiff_t i = 0; i < n; ++i) xbase[(std::ptrdiff_t)i * incx] = vload1(v, i);
-    std::free(reh); std::free(rel); std::free(imh); std::free(iml);
-    return true;
+    blas_scratch_release(reh); blas_scratch_release(rel); blas_scratch_release(imh); blas_scratch_release(iml);
 }
 
 /* Serial Trans/ConjTrans: split x to SoA, run the row-gather over [0,n), merge
  * back.  Bit-identical to the scalar Trans cores.  A strided x is gathered into
- * the SoA arrays and scattered back (see wtbmv_notrans_soa). false on alloc. */
-static bool wtbmv_trans_soa(bool upper, bool conj, bool nounit, std::ptrdiff_t n, std::ptrdiff_t k,
+ * the SoA arrays and scattered back (see wtbmv_notrans_soa). */
+static void wtbmv_trans_soa(bool upper, bool conj, bool nounit, std::ptrdiff_t n, std::ptrdiff_t k,
                             const TC *a, std::ptrdiff_t lda, TC *x, std::ptrdiff_t incx)
 {
     TC *xbase = (incx < 0) ? x - static_cast<std::ptrdiff_t>(n - 1) * incx : x;
     const std::size_t np = (static_cast<std::size_t>(n) + 3) & ~static_cast<std::size_t>(3);
-    double *xb = static_cast<double *>(std::aligned_alloc(32, 4 * np * sizeof(double)));
-    double *yb = static_cast<double *>(std::aligned_alloc(32, 4 * np * sizeof(double)));
-    if (!xb || !yb) { std::free(xb); std::free(yb); return false; }
+    double *xb = static_cast<double *>(blas_scratch_acquire(4 * np * sizeof(double)));
+    double *yb = static_cast<double *>(blas_scratch_acquire(4 * np * sizeof(double)));
     const cvec xv{xb, xb + np, xb + 2*np, xb + 3*np};
     const cvec yv{yb, yb + np, yb + 2*np, yb + 3*np};
     for (std::ptrdiff_t i = 0; i < n; ++i) vstore1(xv, i, xbase[(std::ptrdiff_t)i * incx]);
     for (std::size_t i = n; i < np; ++i) { xv.reh[i] = xv.rel[i] = xv.imh[i] = xv.iml[i] = 0.0; }
     wtbmv_rowgather_t_soa(upper, conj, nounit, n, k, 0, n, a, lda, xv, yv);
     for (std::ptrdiff_t i = 0; i < n; ++i) xbase[(std::ptrdiff_t)i * incx] = vload1(yv, i);
-    std::free(xb); std::free(yb);
-    return true;
+    blas_scratch_release(xb); blas_scratch_release(yb);
 }
 #pragma GCC pop_options
 #endif  /* MBLAS_SIMD_DD */
@@ -352,36 +348,31 @@ __attribute__((noinline)) static bool wtbmv_omp(
      * once, each thread fills its owned rows (NoTrans column-scatter / Trans
      * row-gather), barrier, merge back. Disjoint row ownership + scalar per-row
      * column/d order keep it bit-exact. Only entered on AVX2+FMA CPUs (the SoA
-     * kernels it calls are AVX2); alloc failure -> scalar path below. */
+     * kernels it calls are AVX2). */
     if (mf_have_avx2_fma()) {
         const std::size_t np = (static_cast<std::size_t>(n) + 3) & ~static_cast<std::size_t>(3);
-        double *xb = static_cast<double *>(std::aligned_alloc(32, 4 * np * sizeof(double)));
-        double *yb = static_cast<double *>(std::aligned_alloc(32, 4 * np * sizeof(double)));
-        if (xb && yb) {
-            const cvec xv{xb, xb + np, xb + 2*np, xb + 3*np};
-            const cvec yv{yb, yb + np, yb + 2*np, yb + 3*np};
-            for (std::ptrdiff_t i = 0; i < n; ++i) vstore1(xv, i, xbase[(std::ptrdiff_t)i * incx]);
-            for (std::size_t i = n; i < np; ++i) { xv.reh[i] = xv.rel[i] = xv.imh[i] = xv.iml[i] = 0.0; }
-            #pragma omp parallel num_threads(nthreads)
-            {
-                std::ptrdiff_t tid = blas_omp_thread_num();
-                std::ptrdiff_t lo, hi; mf_omp::even_slice(n, tid, blas_omp_num_threads(), lo, hi);
-                if (!trans) wtbmv_colscatter_soa(upper, nounit, n, k, lo, hi, a, lda, xv, yv);
-                else        wtbmv_rowgather_t_soa(upper, conj, nounit, n, k, lo, hi, a, lda, xv, yv);
-                #pragma omp barrier          /* all reads of x done before write-back */
-                for (std::ptrdiff_t i = lo; i < hi; ++i)
-                    xbase[(std::ptrdiff_t)i * incx] = vload1(yv, i);
-            }
-            std::free(xb); std::free(yb);
-            return true;
+        double *xb = static_cast<double *>(blas_scratch_acquire(4 * np * sizeof(double)));
+        double *yb = static_cast<double *>(blas_scratch_acquire(4 * np * sizeof(double)));
+        const cvec xv{xb, xb + np, xb + 2*np, xb + 3*np};
+        const cvec yv{yb, yb + np, yb + 2*np, yb + 3*np};
+        for (std::ptrdiff_t i = 0; i < n; ++i) vstore1(xv, i, xbase[(std::ptrdiff_t)i * incx]);
+        for (std::size_t i = n; i < np; ++i) { xv.reh[i] = xv.rel[i] = xv.imh[i] = xv.iml[i] = 0.0; }
+        #pragma omp parallel num_threads(nthreads)
+        {
+            std::ptrdiff_t tid = blas_omp_thread_num();
+            std::ptrdiff_t lo, hi; mf_omp::even_slice(n, tid, blas_omp_num_threads(), lo, hi);
+            if (!trans) wtbmv_colscatter_soa(upper, nounit, n, k, lo, hi, a, lda, xv, yv);
+            else        wtbmv_rowgather_t_soa(upper, conj, nounit, n, k, lo, hi, a, lda, xv, yv);
+            #pragma omp barrier          /* all reads of x done before write-back */
+            for (std::ptrdiff_t i = lo; i < hi; ++i)
+                xbase[(std::ptrdiff_t)i * incx] = vload1(yv, i);
         }
-        std::free(xb); std::free(yb);
-        /* alloc failure -> scalar path below */
+        blas_scratch_release(xb); blas_scratch_release(yb);
+        return true;
     }
 #endif
 
-    TC *xbuf = static_cast<TC *>(std::malloc((std::size_t)n * sizeof(TC)));
-    if (!xbuf) return false;
+    TC *xbuf = static_cast<TC *>(blas_scratch_acquire((std::size_t)n * sizeof(TC)));
     for (std::ptrdiff_t i = 0; i < n; ++i) xbuf[i] = xbase[(std::ptrdiff_t)i * incx];
 
     #pragma omp parallel num_threads(nthreads)
@@ -390,7 +381,7 @@ __attribute__((noinline)) static bool wtbmv_omp(
         std::ptrdiff_t lo, hi; mf_omp::even_slice(n, tid, blas_omp_num_threads(), lo, hi);
         wtbmv_rowgather(upper, trans, conj, nounit, n, k, lo, hi, a, lda, xbuf, xbase, incx);
     }
-    std::free(xbuf);
+    blas_scratch_release(xbuf);
     return true;
 }
 #endif
@@ -418,15 +409,16 @@ static void wtbmv_core(
     /* Serial 4-wide SoA — NoTrans axpy-per-column, Trans/ConjTrans row-gather.
      * Handles any stride (strided x is gathered to SoA up front; the SoA core's
      * 4x band speedup repays the O(N) gather). Gated on AVX2+FMA at runtime;
-     * Sandybridge/Ivy takes the scalar cores below. Alloc failure also falls
-     * through to the scalar cores. */
+     * Sandybridge/Ivy takes the scalar cores below. */
     if (mf_have_avx2_fma()) {
-        if (TRANS == 'N'
-            && wtbmv_notrans_soa(UPLO == 'U', nounit != 0, n, k, a, lda, x, incx))
+        if (TRANS == 'N') {
+            wtbmv_notrans_soa(UPLO == 'U', nounit != 0, n, k, a, lda, x, incx);
             return;
-        if ((TRANS == 'T' || TRANS == 'C')
-            && wtbmv_trans_soa(UPLO == 'U', TRANS == 'C', nounit != 0, n, k, a, lda, x, incx))
+        }
+        if (TRANS == 'T' || TRANS == 'C') {
+            wtbmv_trans_soa(UPLO == 'U', TRANS == 'C', nounit != 0, n, k, a, lda, x, incx);
             return;
+        }
     }
 #endif
 

@@ -20,6 +20,7 @@
 #include <immintrin.h>
 #include "mf_simd_exact.h"   /* faithful SoA mul/add/load_dd4/gather_dd4 */
 #endif
+#include "../common/blas_alloc.h"
 #ifdef _OPENMP
 #include <cstdlib>
 #include <omp.h>
@@ -187,14 +188,13 @@ static void mtbmv_serial(bool upper, bool trans, bool nounit,
  * into the SoA limb arrays up front and scattered back at the end — the O(N)
  * gather is repaid by the SoA core quartering the O(N*K) band work (gather alone,
  * feeding a scalar core, never closes the strided gap on a thin band; feeding the
- * SoA core it does).  Returns true if it ran; false (alloc) -> scalar core. */
-static bool mtbmv_notrans_soa(bool upper, bool nounit, std::ptrdiff_t n, std::ptrdiff_t k,
+ * SoA core it does). */
+static void mtbmv_notrans_soa(bool upper, bool nounit, std::ptrdiff_t n, std::ptrdiff_t k,
                               const TR *a, std::ptrdiff_t lda, TR *x, std::ptrdiff_t incx)
 {
     const std::size_t np = (static_cast<std::size_t>(n) + 3) & ~static_cast<std::size_t>(3);
-    double *xh = static_cast<double *>(std::aligned_alloc(32, np * sizeof(double)));
-    double *xl = static_cast<double *>(std::aligned_alloc(32, np * sizeof(double)));
-    if (!xh || !xl) { std::free(xh); std::free(xl); return false; }
+    double *xh = static_cast<double *>(blas_scratch_acquire(np * sizeof(double)));
+    double *xl = static_cast<double *>(blas_scratch_acquire(np * sizeof(double)));
     for (std::ptrdiff_t i = 0; i < n; ++i) { const TR v = x[(std::ptrdiff_t)i * incx]; xh[i] = v.limbs[0]; xl[i] = v.limbs[1]; }
     for (std::size_t i = n; i < np; ++i) { xh[i] = 0.0; xl[i] = 0.0; }
 
@@ -238,8 +238,7 @@ static bool mtbmv_notrans_soa(bool upper, bool nounit, std::ptrdiff_t n, std::pt
     }
 
     for (std::ptrdiff_t i = 0; i < n; ++i) x[(std::ptrdiff_t)i * incx] = TR{xh[i], xl[i]};
-    std::free(xh); std::free(xl);
-    return true;
+    blas_scratch_release(xh); blas_scratch_release(xl);
 }
 
 /* 4-wide SoA twin of the Trans row-gather (x := A^T*x). Output rows are
@@ -315,22 +314,20 @@ static void mtbmv_rowgather_t_soa(bool upper, bool nounit, std::ptrdiff_t n, std
  * gather is repaid by the SoA core quartering the band work (gather feeding a
  * scalar core would not close the strided gap on a thin band; feeding the SoA
  * core it does). Bit-identical to the scalar Trans cores (same per-row
- * d-order). false on alloc failure. */
-static bool mtbmv_trans_soa(bool upper, bool nounit, std::ptrdiff_t n, std::ptrdiff_t k,
+ * d-order). */
+static void mtbmv_trans_soa(bool upper, bool nounit, std::ptrdiff_t n, std::ptrdiff_t k,
                             const TR *a, std::ptrdiff_t lda, TR *x, std::ptrdiff_t incx)
 {
     const std::size_t np = ((std::size_t)n + 3) & ~(std::size_t)3;
-    double *xh = static_cast<double *>(std::aligned_alloc(32, np * sizeof(double)));
-    double *xl = static_cast<double *>(std::aligned_alloc(32, np * sizeof(double)));
-    double *yh = static_cast<double *>(std::aligned_alloc(32, np * sizeof(double)));
-    double *yl = static_cast<double *>(std::aligned_alloc(32, np * sizeof(double)));
-    if (!xh || !xl || !yh || !yl) { std::free(xh); std::free(xl); std::free(yh); std::free(yl); return false; }
+    double *xh = static_cast<double *>(blas_scratch_acquire(np * sizeof(double)));
+    double *xl = static_cast<double *>(blas_scratch_acquire(np * sizeof(double)));
+    double *yh = static_cast<double *>(blas_scratch_acquire(np * sizeof(double)));
+    double *yl = static_cast<double *>(blas_scratch_acquire(np * sizeof(double)));
     for (std::ptrdiff_t i = 0; i < n; ++i) { const TR v = x[(std::ptrdiff_t)i * incx]; xh[i] = v.limbs[0]; xl[i] = v.limbs[1]; }
     for (std::size_t i = n; i < np; ++i) { xh[i] = 0.0; xl[i] = 0.0; }
     mtbmv_rowgather_t_soa(upper, nounit, n, k, 0, n, a, lda, xh, xl, yh, yl);
     for (std::ptrdiff_t i = 0; i < n; ++i) x[(std::ptrdiff_t)i * incx] = TR{yh[i], yl[i]};
-    std::free(xh); std::free(xl); std::free(yh); std::free(yl);
-    return true;
+    blas_scratch_release(xh); blas_scratch_release(xl); blas_scratch_release(yh); blas_scratch_release(yl);
 }
 #pragma GCC pop_options
 #endif
@@ -488,47 +485,41 @@ __attribute__((noinline)) static bool mtbmv_omp(
      * once, each thread fills its owned yh/yl rows (NoTrans column-scatter /
      * Trans row-gather), barrier, merge back. Disjoint row ownership + scalar
      * per-row column/d order keep it bit-exact. Only entered on AVX2+FMA CPUs
-     * (the SoA kernels it calls are AVX2); alloc failure -> scalar below. */
+     * (the SoA kernels it calls are AVX2). */
     if (mf_have_avx2_fma()) {
         const std::size_t np = ((std::size_t)n + 3) & ~(std::size_t)3;
-        double *xh = static_cast<double *>(std::aligned_alloc(32, np * sizeof(double)));
-        double *xl = static_cast<double *>(std::aligned_alloc(32, np * sizeof(double)));
-        double *yh = static_cast<double *>(std::aligned_alloc(32, np * sizeof(double)));
-        double *yl = static_cast<double *>(std::aligned_alloc(32, np * sizeof(double)));
-        if (xh && xl && yh && yl) {
-            for (std::ptrdiff_t i = 0; i < n; ++i) {
-                const TR v = x[(std::ptrdiff_t)i * incx];
-                xh[i] = v.limbs[0]; xl[i] = v.limbs[1];
-            }
-            for (std::size_t i = n; i < np; ++i) { xh[i] = 0.0; xl[i] = 0.0; }
-            #pragma omp parallel num_threads(nthreads)
-            {
-                std::ptrdiff_t tid = blas_omp_thread_num();
-                std::ptrdiff_t lo, hi; mf_omp::even_slice(n, tid, blas_omp_num_threads(), lo, hi);
-                if (!trans) mtbmv_colscatter_soa(upper, nounit, n, k, lo, hi, a, lda, xh, xl, yh, yl);
-                else        mtbmv_rowgather_t_soa(upper, nounit, n, k, lo, hi, a, lda, xh, xl, yh, yl);
-                #pragma omp barrier          /* all reads of x done before write-back */
-                for (std::ptrdiff_t i = lo; i < hi; ++i)
-                    x[(std::ptrdiff_t)i * incx] = TR{yh[i], yl[i]};
-            }
-            std::free(xh); std::free(xl); std::free(yh); std::free(yl);
-            return true;
+        double *xh = static_cast<double *>(blas_scratch_acquire(np * sizeof(double)));
+        double *xl = static_cast<double *>(blas_scratch_acquire(np * sizeof(double)));
+        double *yh = static_cast<double *>(blas_scratch_acquire(np * sizeof(double)));
+        double *yl = static_cast<double *>(blas_scratch_acquire(np * sizeof(double)));
+        for (std::ptrdiff_t i = 0; i < n; ++i) {
+            const TR v = x[(std::ptrdiff_t)i * incx];
+            xh[i] = v.limbs[0]; xl[i] = v.limbs[1];
         }
-        std::free(xh); std::free(xl); std::free(yh); std::free(yl);
-        /* alloc failure -> scalar path below */
+        for (std::size_t i = n; i < np; ++i) { xh[i] = 0.0; xl[i] = 0.0; }
+        #pragma omp parallel num_threads(nthreads)
+        {
+            std::ptrdiff_t tid = blas_omp_thread_num();
+            std::ptrdiff_t lo, hi; mf_omp::even_slice(n, tid, blas_omp_num_threads(), lo, hi);
+            if (!trans) mtbmv_colscatter_soa(upper, nounit, n, k, lo, hi, a, lda, xh, xl, yh, yl);
+            else        mtbmv_rowgather_t_soa(upper, nounit, n, k, lo, hi, a, lda, xh, xl, yh, yl);
+            #pragma omp barrier          /* all reads of x done before write-back */
+            for (std::ptrdiff_t i = lo; i < hi; ++i)
+                x[(std::ptrdiff_t)i * incx] = TR{yh[i], yl[i]};
+        }
+        blas_scratch_release(xh); blas_scratch_release(xl); blas_scratch_release(yh); blas_scratch_release(yl);
+        return true;
     }
 #endif
 
     const TR *xptr = x;
     TR *xbuf = NULL;
     if (incx != 1) {
-        xbuf = static_cast<TR *>(std::malloc((std::size_t)n * sizeof(TR)));
-        if (!xbuf) return false;
+        xbuf = static_cast<TR *>(blas_scratch_acquire((std::size_t)n * sizeof(TR)));
         for (std::ptrdiff_t i = 0; i < n; ++i) xbuf[i] = x[(std::ptrdiff_t)i * incx];
         xptr = xbuf;
     }
-    TR *y = static_cast<TR *>(std::malloc((std::size_t)n * sizeof(TR)));
-    if (!y) { std::free(xbuf); return false; }
+    TR *y = static_cast<TR *>(blas_scratch_acquire((std::size_t)n * sizeof(TR)));
 
     #pragma omp parallel num_threads(nthreads)
     {
@@ -540,7 +531,7 @@ __attribute__((noinline)) static bool mtbmv_omp(
         if (incx == 1) for (std::ptrdiff_t i = lo; i < hi; ++i) x[i] = y[i];
         else           for (std::ptrdiff_t i = lo; i < hi; ++i) x[(std::ptrdiff_t)i * incx] = y[i];
     }
-    std::free(y); std::free(xbuf);
+    blas_scratch_release(y); blas_scratch_release(xbuf);
     return true;
 }
 #endif
@@ -572,12 +563,14 @@ static void mtbmv_core(
      * gathered into the SoA limb arrays and scattered back (xp is at logical 0).
      * Gated on AVX2+FMA at runtime; Sandybridge/Ivy takes the scalar core below. */
     if (mf_have_avx2_fma()) {
-        if (TRANS == 'N'
-            && mtbmv_notrans_soa(UPLO == 'U', nounit != 0, n, k, a, lda, xp, incx))
+        if (TRANS == 'N') {
+            mtbmv_notrans_soa(UPLO == 'U', nounit != 0, n, k, a, lda, xp, incx);
             return;
-        if (TRANS == 'T'
-            && mtbmv_trans_soa(UPLO == 'U', nounit != 0, n, k, a, lda, xp, incx))
+        }
+        if (TRANS == 'T') {
+            mtbmv_trans_soa(UPLO == 'U', nounit != 0, n, k, a, lda, xp, incx);
             return;
+        }
     }
 #endif
 

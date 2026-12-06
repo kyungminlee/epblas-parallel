@@ -6,6 +6,7 @@
 #include <stddef.h>
 #include <stdbool.h>
 #include <stdlib.h>
+#include "../common/blas_alloc.h"
 #include "../common/blas_char.h"
 #include <ctype.h>
 #include "../common/epblas_facade.h"
@@ -138,7 +139,6 @@ static void etbsv_core(
     const TR *restrict a, ptrdiff_t lda,
     TR *restrict x, ptrdiff_t incx)
 {
-    const TR zero = 0.0L;
     const char UPLO = blas_up(uplo);
     char TRANS = blas_up(trans);
     if (TRANS == 'C') TRANS = 'T';
@@ -156,13 +156,12 @@ static void etbsv_core(
      * the gfortran reference on every contiguous NoTrans cell — then
      * scatter back. O(n) gather/scatter against O(n·k) solve work.
      * Bit-identical: the NoTrans updates are independent stores, same
-     * operations in the same order as the direct strided walk below.
-     * Trans stays on the direct strided walk: its dot-based solve is ~2x
+     * operations in the same order as a direct strided walk.
+     * Trans stays on the direct strided walk below: its dot-based solve is ~2x
      * faster in absolute terms (register accumulation, no store stream),
      * so the O(n) gather is a ~15% tax there (measured 1.01 -> 1.13-1.17
      * when gathered) while the direct walk already sits at parity.
-     * The direct walk below also serves as the alloc-failure fallback.
-     * Stack scratch for the common small-N case avoids malloc latency;
+     * Stack scratch for the common small-N case avoids allocator latency;
      * spill to the heap for large N. */
     if (TRANS == 'N') {
         enum { ETBSV_STACK_N = 512 };
@@ -170,21 +169,19 @@ static void etbsv_core(
         TR *heap = NULL;
         TR *xc = (n <= ETBSV_STACK_N)
             ? stackbuf
-            : (heap = (TR *)malloc((size_t)n * sizeof(TR)));
-        if (xc) {
-            const ptrdiff_t kx0 = (incx < 0) ? -(n - 1) * incx : 0;
-            ptrdiff_t ix = kx0;
-            for (ptrdiff_t i = 0; i < n; ++i) { xc[i] = x[ix]; ix += incx; }
-            etbsv_contig(UPLO, TRANS, nounit, n, k, a, lda, xc);
-            ix = kx0;
-            for (ptrdiff_t i = 0; i < n; ++i) { x[ix] = xc[i]; ix += incx; }
-            free(heap);
-            return;
-        }
+            : (heap = (TR *)blas_scratch_acquire((size_t)n * sizeof(TR)));
+        const ptrdiff_t kx0 = (incx < 0) ? -(n - 1) * incx : 0;
+        ptrdiff_t ix = kx0;
+        for (ptrdiff_t i = 0; i < n; ++i) { xc[i] = x[ix]; ix += incx; }
+        etbsv_contig(UPLO, TRANS, nounit, n, k, a, lda, xc);
+        ix = kx0;
+        for (ptrdiff_t i = 0; i < n; ++i) { x[ix] = xc[i]; ix += incx; }
+        blas_scratch_release(heap);
+        return;
     }
 
     {
-        /* Strided (incx != 1) fallback. The ix induction is independent of the
+        /* Strided (incx != 1) Trans walk. The ix induction is independent of the
          * band index, so it cannot collapse onto a single byte-offset walk the
          * way the incx==1 paths do. Instead hoist the column base pointer
          * (col = &a[j*lda]) ONCE per column and walk col[off+i] — faithful to
@@ -194,118 +191,47 @@ static void etbsv_core(
          * each access and left par ~4% behind ob on the strided Upper cells.
          * Hoisting the pointer brings every strided cell to parity-or-better. */
         ptrdiff_t kx = (incx < 0) ? -(n - 1) * incx : 0;
-        if (TRANS == 'N') {
-            if (UPLO == 'U') {
-                /* Upper NoTrans: the band x-window for column j ends just above
-                 * the diagonal at row j-1, i.e. x[jx - incx], descending. ix is
-                 * derived as jx - incx (drops the redundant running kx). The
-                 * per-column `if (nounit)` divide is HOISTED out of the j-loop:
-                 * left inside, GCC keeps the diag char live in a register to
-                 * re-test it every column and spills the two hot loop-invariants
-                 * (col[K] byte offset + x base ptr) to the stack — reloaded each
-                 * nounit column (the UNN strided gap; the unit path skips the
-                 * divide block, so only nounit was hit). Specializing per diag
-                 * removes the per-column test so both pointers stay resident. */
-                TR *restrict xj = &x[kx + (n - 1) * incx];
-                if (nounit) {
-                    for (ptrdiff_t j = n - 1; j >= 0; --j) {
-                        if (*xj != zero) {
-                            const TR *restrict col = &a[(size_t)j * lda];
-                            const ptrdiff_t off = k - j;
-                            *xj /= col[k];
-                            const TR tmp = *xj;
-                            const ptrdiff_t i_lo = (j > k) ? (j - k) : 0;
-                            TR *restrict xi = xj - incx;
-                            for (ptrdiff_t i = j - 1; i >= i_lo; --i) {
-                                *xi -= tmp * col[off + i];
-                                xi -= incx;
-                            }
-                        }
-                        xj -= incx;
-                    }
-                } else {
-                    for (ptrdiff_t j = n - 1; j >= 0; --j) {
-                        if (*xj != zero) {
-                            const TR *restrict col = &a[(size_t)j * lda];
-                            const ptrdiff_t off = k - j;
-                            const TR tmp = *xj;
-                            const ptrdiff_t i_lo = (j > k) ? (j - k) : 0;
-                            TR *restrict xi = xj - incx;
-                            for (ptrdiff_t i = j - 1; i >= i_lo; --i) {
-                                *xi -= tmp * col[off + i];
-                                xi -= incx;
-                            }
-                        }
-                        xj -= incx;
-                    }
+        if (UPLO == 'U') {
+            /* Upper Trans: ix walks i_lo..j-1. The faithful-ob form keeps a
+             * running kx slid by a per-column conditional (if j>=K kx+=incx),
+             * which forces a cmov AND spills the loop-invariant column bound
+             * to the stack (reloaded every column — the UTU unit-diag gap,
+             * exposed once the per-column divide is absent). Deriving the
+             * start ix = jx - min(j,K)*incx from the diagonal index jx drops
+             * both the running kx and the cmov; the bound stays in a
+             * register. (i ascends for bit-exact accumulation order.) */
+            ptrdiff_t jx = kx;
+            for (ptrdiff_t j = 0; j < n; ++j) {
+                TR tmp = x[jx];
+                const TR *restrict col = &a[(size_t)j * lda];
+                const ptrdiff_t off = k - j;
+                const ptrdiff_t i_lo = (j > k) ? (j - k) : 0;
+                ptrdiff_t ix = jx - (j - i_lo) * incx;
+                for (ptrdiff_t i = i_lo; i < j; ++i) {
+                    tmp -= col[off + i] * x[ix];
+                    ix += incx;
                 }
-            } else {
-                /* Lower NoTrans: the band x-window for column j starts at row
-                 * j+1, i.e. x[jx + incx]. The faithful-ob form maintains a
-                 * separate running kx == jx + incx — pure redundancy that costs
-                 * an extra live induction. Deriving ix = jx + incx drops it,
-                 * which lets the column bound stay in a register instead of
-                 * spilling to the stack each column (the LNU unit-diag gap). */
-                ptrdiff_t jx = kx;
-                for (ptrdiff_t j = 0; j < n; ++j) {
-                    if (x[jx] != zero) {
-                        ptrdiff_t ix = jx + incx;
-                        const TR *restrict col = &a[(size_t)j * lda];
-                        const ptrdiff_t off = -j;
-                        if (nounit) x[jx] /= col[0];
-                        const TR tmp = x[jx];
-                        const ptrdiff_t i_hi = (j + k < n - 1) ? (j + k) : (n - 1);
-                        for (ptrdiff_t i = j + 1; i <= i_hi; ++i) {
-                            x[ix] -= tmp * col[off + i];
-                            ix += incx;
-                        }
-                    }
-                    jx += incx;
-                }
+                if (nounit) tmp /= col[k];
+                x[jx] = tmp;
+                jx += incx;
             }
         } else {
-            if (UPLO == 'U') {
-                /* Upper Trans: ix walks i_lo..j-1. The faithful-ob form keeps a
-                 * running kx slid by a per-column conditional (if j>=K kx+=incx),
-                 * which forces a cmov AND spills the loop-invariant column bound
-                 * to the stack (reloaded every column — the UTU unit-diag gap,
-                 * exposed once the per-column divide is absent). Deriving the
-                 * start ix = jx - min(j,K)*incx from the diagonal index jx drops
-                 * both the running kx and the cmov; the bound stays in a
-                 * register. (i ascends for bit-exact accumulation order.) */
-                ptrdiff_t jx = kx;
-                for (ptrdiff_t j = 0; j < n; ++j) {
-                    TR tmp = x[jx];
-                    const TR *restrict col = &a[(size_t)j * lda];
-                    const ptrdiff_t off = k - j;
-                    const ptrdiff_t i_lo = (j > k) ? (j - k) : 0;
-                    ptrdiff_t ix = jx - (j - i_lo) * incx;
-                    for (ptrdiff_t i = i_lo; i < j; ++i) {
-                        tmp -= col[off + i] * x[ix];
-                        ix += incx;
-                    }
-                    if (nounit) tmp /= col[k];
-                    x[jx] = tmp;
-                    jx += incx;
+            kx += (n - 1) * incx;
+            ptrdiff_t jx = kx;
+            for (ptrdiff_t j = n - 1; j >= 0; --j) {
+                TR tmp = x[jx];
+                ptrdiff_t ix = kx;
+                const TR *restrict col = &a[(size_t)j * lda];
+                const ptrdiff_t off = -j;
+                const ptrdiff_t i_hi = (j + k < n - 1) ? (j + k) : (n - 1);
+                for (ptrdiff_t i = i_hi; i > j; --i) {
+                    tmp -= col[off + i] * x[ix];
+                    ix -= incx;
                 }
-            } else {
-                kx += (n - 1) * incx;
-                ptrdiff_t jx = kx;
-                for (ptrdiff_t j = n - 1; j >= 0; --j) {
-                    TR tmp = x[jx];
-                    ptrdiff_t ix = kx;
-                    const TR *restrict col = &a[(size_t)j * lda];
-                    const ptrdiff_t off = -j;
-                    const ptrdiff_t i_hi = (j + k < n - 1) ? (j + k) : (n - 1);
-                    for (ptrdiff_t i = i_hi; i > j; --i) {
-                        tmp -= col[off + i] * x[ix];
-                        ix -= incx;
-                    }
-                    if (nounit) tmp /= col[0];
-                    x[jx] = tmp;
-                    jx -= incx;
-                    if ((n - 1 - j) >= k) kx -= incx;
-                }
+                if (nounit) tmp /= col[0];
+                x[jx] = tmp;
+                jx -= incx;
+                if ((n - 1 - j) >= k) kx -= incx;
             }
         }
     }

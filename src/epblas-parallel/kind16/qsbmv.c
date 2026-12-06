@@ -12,6 +12,7 @@
 #include <omp.h>
 #include "../common/blas_omp.h"
 #endif
+#include "../common/blas_alloc.h"
 #include "../common/epblas_facade.h"
 
 typedef __float128 TR;
@@ -192,8 +193,7 @@ __attribute__((noinline)) static ptrdiff_t qsbmv_omp(
     const TR *xptr = x;
     TR *xbuf = NULL;
     if (incx != 1) {
-        xbuf = (TR *)malloc((size_t)n * sizeof(TR));
-        if (!xbuf) return 0;
+        xbuf = (TR *)blas_scratch_acquire((size_t)n * sizeof(TR));
         for (ptrdiff_t i = 0; i < n; ++i) xbuf[i] = x[i * incx];
         xptr = xbuf;
     }
@@ -206,7 +206,7 @@ __attribute__((noinline)) static ptrdiff_t qsbmv_omp(
         qsbmv_rowgather(upper, n, k, lo, hi, a, lda, xptr, alpha, y, incy);
     }
 
-    free(xbuf);
+    blas_scratch_release(xbuf);
     return 1;
 }
 #endif /* _OPENMP */

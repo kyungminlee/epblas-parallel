@@ -32,6 +32,7 @@
 #include <omp.h>
 #include "../common/blas_omp.h"
 #endif
+#include "../common/blas_alloc.h"
 
 typedef __float128 R;
 typedef xhemm_TC TC;
@@ -85,10 +86,8 @@ static void xhemm_core(
     if (mnk < 64L * 64L * 64L) nthreads = 1;
 
     if (nthreads == 1) {
-        R *Ap = aligned_alloc(64, (p.ap_bytes + 63) & ~(size_t)63);
-        if (!Ap) return;
-        R *Bp = aligned_alloc(64, (p.bp_bytes + 63) & ~(size_t)63);
-        if (!Bp) { free(Ap); return; }
+        R *Ap = blas_scratch_acquire(p.ap_bytes);
+        R *Bp = blas_scratch_acquire(p.bp_bytes);
         for (ptrdiff_t js = 0; js < n; js += p.NC) {
             ptrdiff_t jb = (n - js < p.NC) ? (n - js) : p.NC;
             for (ptrdiff_t ls = 0; ls < p.k; ls += p.KC) {
@@ -98,25 +97,15 @@ static void xhemm_core(
                                   A_eff, lda_eff, Ap, Bp, js, ls, pb, jb, C, ldc);
             }
         }
-        free(Bp);
-        free(Ap);
+        blas_scratch_release(Bp);
+        blas_scratch_release(Ap);
         return;
     }
 
-    R *Bp = aligned_alloc(64, (p.bp_bytes + 63) & ~(size_t)63);
-    if (!Bp) return;
-    R **Ap_arr = calloc((size_t)nthreads, sizeof(R *));
-    if (!Ap_arr) { free(Bp); return; }
-    bool alloc_ok = 1;
-    for (ptrdiff_t t = 0; t < nthreads; ++t) {
-        Ap_arr[t] = aligned_alloc(64, (p.ap_bytes + 63) & ~(size_t)63);
-        if (!Ap_arr[t]) { alloc_ok = 0; break; }
-    }
-    if (!alloc_ok) {
-        for (ptrdiff_t t = 0; t < nthreads; ++t) free(Ap_arr[t]);
-        free(Ap_arr); free(Bp);
-        return;
-    }
+    R *Bp = blas_scratch_acquire(p.bp_bytes);
+    R **Ap_arr = blas_scratch_acquire_zeroed((size_t)nthreads, sizeof(R *));
+    for (ptrdiff_t t = 0; t < nthreads; ++t)
+        Ap_arr[t] = blas_scratch_acquire(p.ap_bytes);
 
 #ifdef _OPENMP
     #pragma omp parallel num_threads(nthreads)
@@ -153,9 +142,9 @@ static void xhemm_core(
         }
     }
 
-    for (ptrdiff_t t = 0; t < nthreads; ++t) free(Ap_arr[t]);
-    free(Ap_arr);
-    free(Bp);
+    for (ptrdiff_t t = 0; t < nthreads; ++t) blas_scratch_release(Ap_arr[t]);
+    blas_scratch_release(Ap_arr);
+    blas_scratch_release(Bp);
 }
 
 EPBLAS_FACADE_SYMM(xhemm, TC)

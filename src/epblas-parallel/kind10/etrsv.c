@@ -38,6 +38,7 @@
 #include <stddef.h>
 #include "../common/blas_char.h"
 #include <stdlib.h>
+#include "../common/blas_alloc.h"
 #include <ctype.h>
 #include "../common/blas_omp.h"
 #ifdef _OPENMP
@@ -86,25 +87,23 @@ void etrsv_core(
      * applies the same per-element operations in the same order as the
      * strided walk. Trans keeps the direct strided walk (no contiguous
      * headroom over the references' strided handling — the ytrsv/etbsv
-     * split), and that walk doubles as the alloc-failure fallback. Stack
-     * scratch for the common small-N case avoids malloc latency. */
+     * split). Stack scratch for the common small-N case avoids allocator
+     * latency. */
     if (incx != 1 && blas_up(trans) == 'N') {
         enum { ETRSV_STACK_N = 512 };
         TR stackbuf[ETRSV_STACK_N];
         TR *heap = NULL;
         TR *xc = (n <= ETRSV_STACK_N)
             ? stackbuf
-            : (heap = (TR *)malloc((size_t)n * sizeof(TR)));
-        if (xc) {
-            const ptrdiff_t kx0 = (incx < 0) ? -(n - 1) * incx : 0;
-            ptrdiff_t ix = kx0;
-            for (ptrdiff_t i = 0; i < n; ++i) { xc[i] = x[ix]; ix += incx; }
-            etrsv_core(uplo, trans, diag, n, a, lda, xc, 1);
-            ix = kx0;
-            for (ptrdiff_t i = 0; i < n; ++i) { x[ix] = xc[i]; ix += incx; }
-            free(heap);
-            return;
-        }
+            : (heap = (TR *)blas_scratch_acquire((size_t)n * sizeof(TR)));
+        const ptrdiff_t kx0 = (incx < 0) ? -(n - 1) * incx : 0;
+        ptrdiff_t ix = kx0;
+        for (ptrdiff_t i = 0; i < n; ++i) { xc[i] = x[ix]; ix += incx; }
+        etrsv_core(uplo, trans, diag, n, a, lda, xc, 1);
+        ix = kx0;
+        for (ptrdiff_t i = 0; i < n; ++i) { x[ix] = xc[i]; ix += incx; }
+        blas_scratch_release(heap);
+        return;
     }
 
 #ifdef _OPENMP
@@ -266,80 +265,47 @@ void etrsv_serial(
         /* General-stride fallback — hoist matrix column to ai[k] and
          * walk the strided vector with a running index (Class-B fix). */
         const ptrdiff_t kx = (incx < 0) ? -(n - 1) * incx : 0;
-        if (TRANS == 'N') {
-            if (UPLO == 'L') {
-                ptrdiff_t ix = kx;
-                for (ptrdiff_t i = 0; i < n; ++i) {
-                    const TR *ai = &A_(0, i);
-                    if (x[ix] != zero) {
-                        if (nounit) x[ix] /= ai[i];
-                        const TR xi = x[ix];
-                        ptrdiff_t kk = ix + incx;
-                        for (ptrdiff_t k = i + 1; k < n; ++k) {
-                            x[kk] -= xi * ai[k];
-                            kk += incx;
-                        }
-                    }
-                    ix += incx;
+        /* Trans only: NoTrans strided calls were gathered at entry. */
+        if (UPLO == 'L') {
+            /* Inner walks backward to match Fortran reference; same
+             * cache-direction reasoning as the incx=1 LT path above
+             * (Addendum 18 / Rule 21). K-unroll-by-2 with split
+             * accumulators (Addendum 19 / Rule 22). */
+            ptrdiff_t ix = kx + (n - 1) * incx;
+            for (ptrdiff_t i = n - 1; i >= 0; --i) {
+                const TR *ai = &A_(0, i);
+                TR t0 = x[ix], t1 = zero;
+                ptrdiff_t k = n - 1;
+                ptrdiff_t xk = kx + (n - 1) * incx;
+                for (; k - 1 > i; k -= 2) {
+                    t0 -= ai[k]     * x[xk];
+                    t1 -= ai[k - 1] * x[xk - incx];
+                    xk -= 2 * incx;
                 }
-            } else {
-                ptrdiff_t ix = kx + (n - 1) * incx;
-                for (ptrdiff_t i = n - 1; i >= 0; --i) {
-                    const TR *ai = &A_(0, i);
-                    if (x[ix] != zero) {
-                        if (nounit) x[ix] /= ai[i];
-                        const TR xi = x[ix];
-                        ptrdiff_t kk = kx;
-                        for (ptrdiff_t k = 0; k < i; ++k) {
-                            x[kk] -= xi * ai[k];
-                            kk += incx;
-                        }
-                    }
-                    ix -= incx;
-                }
+                for (; k > i; --k) { t0 -= ai[k] * x[xk]; xk -= incx; }
+                TR t = t0 + t1;
+                if (nounit) t /= ai[i];
+                x[ix] = t;
+                ix -= incx;
             }
         } else {
-            if (UPLO == 'L') {
-                /* Inner walks backward to match Fortran reference; same
-                 * cache-direction reasoning as the incx=1 LT path above
-                 * (Addendum 18 / Rule 21). K-unroll-by-2 with split
-                 * accumulators (Addendum 19 / Rule 22). */
-                ptrdiff_t ix = kx + (n - 1) * incx;
-                for (ptrdiff_t i = n - 1; i >= 0; --i) {
-                    const TR *ai = &A_(0, i);
-                    TR t0 = x[ix], t1 = zero;
-                    ptrdiff_t k = n - 1;
-                    ptrdiff_t xk = kx + (n - 1) * incx;
-                    for (; k - 1 > i; k -= 2) {
-                        t0 -= ai[k]     * x[xk];
-                        t1 -= ai[k - 1] * x[xk - incx];
-                        xk -= 2 * incx;
-                    }
-                    for (; k > i; --k) { t0 -= ai[k] * x[xk]; xk -= incx; }
-                    TR t = t0 + t1;
-                    if (nounit) t /= ai[i];
-                    x[ix] = t;
-                    ix -= incx;
+            /* K-unroll-by-2 with split accumulators. */
+            ptrdiff_t ix = kx;
+            for (ptrdiff_t i = 0; i < n; ++i) {
+                const TR *ai = &A_(0, i);
+                TR t0 = x[ix], t1 = zero;
+                ptrdiff_t k = 0;
+                ptrdiff_t xk = kx;
+                for (; k + 1 < i; k += 2) {
+                    t0 -= ai[k]     * x[xk];
+                    t1 -= ai[k + 1] * x[xk + incx];
+                    xk += 2 * incx;
                 }
-            } else {
-                /* K-unroll-by-2 with split accumulators. */
-                ptrdiff_t ix = kx;
-                for (ptrdiff_t i = 0; i < n; ++i) {
-                    const TR *ai = &A_(0, i);
-                    TR t0 = x[ix], t1 = zero;
-                    ptrdiff_t k = 0;
-                    ptrdiff_t xk = kx;
-                    for (; k + 1 < i; k += 2) {
-                        t0 -= ai[k]     * x[xk];
-                        t1 -= ai[k + 1] * x[xk + incx];
-                        xk += 2 * incx;
-                    }
-                    if (k < i) t0 -= ai[k] * x[xk];
-                    TR t = t0 + t1;
-                    if (nounit) t /= ai[i];
-                    x[ix] = t;
-                    ix += incx;
-                }
+                if (k < i) t0 -= ai[k] * x[xk];
+                TR t = t0 + t1;
+                if (nounit) t /= ai[i];
+                x[ix] = t;
+                ix += incx;
             }
         }
     }

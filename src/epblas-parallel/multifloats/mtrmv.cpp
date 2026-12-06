@@ -7,6 +7,7 @@
 #include "mf_util.h"
 #include "mf_pred.h"
 #include "mf_kernels.h"
+#include "../common/blas_alloc.h"
 #ifdef _OPENMP
 #include <omp.h>
 #include "../common/blas_omp.h"
@@ -127,15 +128,13 @@ static void mtrmv_kernel_N(bool upper, bool nounit, std::ptrdiff_t n,
  *     par4 scaling at large n; see [[project_l2_rowgather_scaling]]).
  * DD addition reorders vs the serial path → within fuzz tol; the serial path
  * stays bit-exact. Operates on a contiguous x; the strided dispatch gathers /
- * scatters around it. Returns true on success, false if a scratch alloc failed
- * (caller falls back to serial). */
-static bool mtrmv_omp_contig(bool upper, bool trans, bool nounit,
+ * scatters around it. */
+static void mtrmv_omp_contig(bool upper, bool trans, bool nounit,
                              std::ptrdiff_t n, const TR *a, std::size_t lda,
                              TR *x, std::ptrdiff_t nthreads)
 {
     if (trans) {
-        TR *y_buf = static_cast<TR *>(std::malloc((std::size_t)n * sizeof(TR)));
-        if (!y_buf) return false;
+        TR *y_buf = static_cast<TR *>(blas_scratch_acquire((std::size_t)n * sizeof(TR)));
         #pragma omp parallel num_threads(nthreads)
         {
             if (!upper) {
@@ -156,8 +155,7 @@ static bool mtrmv_omp_contig(bool upper, bool trans, bool nounit,
             #pragma omp for schedule(static)
             for (std::ptrdiff_t i = 0; i < n; ++i) x[i] = y_buf[i];
         }
-        std::free(y_buf);
-        return true;
+        blas_scratch_release(y_buf);
     } else {
         /* NoTrans: contiguous row-block scheme. Each thread reads only its matrix
          * column block (good cache locality vs cyclic) and merges its bounded
@@ -166,17 +164,15 @@ static bool mtrmv_omp_contig(bool upper, bool trans, bool nounit,
          * the index ⇒ heavy_high=upper; the forward slices are read REVERSED for
          * upper so the thin top slice carries the heavy top rows. */
         std::ptrdiff_t *range = static_cast<std::ptrdiff_t *>(
-            std::malloc((std::size_t)(nthreads + 1) * sizeof(std::ptrdiff_t)));
-        if (!range) return false;
+            blas_scratch_acquire((std::size_t)(nthreads + 1) * sizeof(std::ptrdiff_t)));
         std::ptrdiff_t ncpu = mf_omp::tri_area_bounds(n, nthreads, 7, 16, upper,
                                            MTRMV_MAX_CPUS, range);
         TR *buf_all = static_cast<TR *>(
-            std::calloc((std::size_t)ncpu * (std::size_t)n, sizeof(TR)));
-        if (!buf_all) { std::free(range); return false; }
+            blas_scratch_acquire_zeroed((std::size_t)ncpu * (std::size_t)n, sizeof(TR)));
         #pragma omp parallel for schedule(static, 1) num_threads(ncpu)
         for (std::ptrdiff_t tid = 0; tid < ncpu; ++tid)
         {
-            TR *y = &buf_all[(std::size_t)tid * n];  /* calloc-zeroed */
+            TR *y = &buf_all[(std::size_t)tid * n];  /* acquired zeroed */
             std::ptrdiff_t m_from, m_to;
             if (upper) { m_from = range[ncpu - tid - 1]; m_to = range[ncpu - tid]; }
             else       { m_from = range[tid];            m_to = range[tid + 1]; }
@@ -200,8 +196,7 @@ static bool mtrmv_omp_contig(bool upper, bool trans, bool nounit,
             }
         }
         for (std::ptrdiff_t i = 0; i < n; ++i) x[i] = buf_all[i];
-        std::free(buf_all); std::free(range);
-        return true;
+        blas_scratch_release(buf_all); blas_scratch_release(range);
     }
 }
 
@@ -217,18 +212,18 @@ __attribute__((noinline)) static bool mtrmv_omp(
     std::ptrdiff_t nthreads = blas_omp_max_threads();
     if (nthreads > MTRMV_MAX_CPUS) nthreads = MTRMV_MAX_CPUS;
 
-    if (incx == 1)
-        return mtrmv_omp_contig(upper, trans, nounit, n, a, lda, x, nthreads);
+    if (incx == 1) {
+        mtrmv_omp_contig(upper, trans, nounit, n, a, lda, x, nthreads);
+        return true;
+    }
 
     TR *xbase = (incx < 0) ? x - (std::ptrdiff_t)(n - 1) * incx : x;
-    TR *xbuf = static_cast<TR *>(std::malloc((std::size_t)n * sizeof(TR)));
-    if (!xbuf) return false;
+    TR *xbuf = static_cast<TR *>(blas_scratch_acquire((std::size_t)n * sizeof(TR)));
     for (std::ptrdiff_t i = 0; i < n; ++i) xbuf[i] = xbase[(std::ptrdiff_t)i * incx];
-    bool ok = mtrmv_omp_contig(upper, trans, nounit, n, a, lda, xbuf, nthreads);
-    if (ok)
-        for (std::ptrdiff_t i = 0; i < n; ++i) xbase[(std::ptrdiff_t)i * incx] = xbuf[i];
-    std::free(xbuf);
-    return ok;
+    mtrmv_omp_contig(upper, trans, nounit, n, a, lda, xbuf, nthreads);
+    for (std::ptrdiff_t i = 0; i < n; ++i) xbase[(std::ptrdiff_t)i * incx] = xbuf[i];
+    blas_scratch_release(xbuf);
+    return true;
 }
 #endif
 
@@ -258,52 +253,13 @@ static void mtrmv_core(
     }
 
     /* Strided x: linearize to a contiguous scratch in logical order, run the
-     * SIMD contiguous core, scatter back (2N copies vs O(N^2) band work). The
-     * in-place strided walk is kept only as the scratch-alloc-failure fallback. */
+     * SIMD contiguous core, scatter back (2N copies vs O(N^2) band work). */
     const std::ptrdiff_t base = (incx < 0) ? -(std::ptrdiff_t)(n - 1) * incx : 0;
-    TR *xs = static_cast<TR *>(std::malloc((std::size_t)n * sizeof(TR)));
-    if (xs) {
-        for (std::ptrdiff_t i = 0; i < n; ++i) xs[i] = x[base + (std::ptrdiff_t)i * incx];
-        mtrmv_contig(UPLO == 'U', TRANS != 'N', nounit, n, a, (std::size_t)lda, xs);
-        for (std::ptrdiff_t i = 0; i < n; ++i) x[base + (std::ptrdiff_t)i * incx] = xs[i];
-        std::free(xs);
-        return;
-    }
-
-    std::ptrdiff_t kx = (incx < 0) ? -(n - 1) * incx : 0;
-    if (TRANS == 'N') {
-        if (UPLO == 'L') {
-            for (std::ptrdiff_t j = n - 1; j >= 0; --j) {
-                const TR temp = x[kx + j * incx];
-                if (!eq0(temp))
-                    for (std::ptrdiff_t i = j + 1; i < n; ++i) x[kx + i * incx] = x[kx + i * incx] + temp * A_(i, j);
-                if (nounit) x[kx + j * incx] = x[kx + j * incx] * A_(j, j);
-            }
-        } else {
-            for (std::ptrdiff_t j = 0; j < n; ++j) {
-                const TR temp = x[kx + j * incx];
-                if (!eq0(temp))
-                    for (std::ptrdiff_t i = 0; i < j; ++i) x[kx + i * incx] = x[kx + i * incx] + temp * A_(i, j);
-                if (nounit) x[kx + j * incx] = x[kx + j * incx] * A_(j, j);
-            }
-        }
-    } else {
-        if (UPLO == 'L') {
-            for (std::ptrdiff_t j = 0; j < n; ++j) {
-                TR temp = x[kx + j * incx];
-                if (nounit) temp = temp * A_(j, j);
-                for (std::ptrdiff_t i = j + 1; i < n; ++i) temp = temp + A_(i, j) * x[kx + i * incx];
-                x[kx + j * incx] = temp;
-            }
-        } else {
-            for (std::ptrdiff_t j = n - 1; j >= 0; --j) {
-                TR temp = x[kx + j * incx];
-                if (nounit) temp = temp * A_(j, j);
-                for (std::ptrdiff_t i = 0; i < j; ++i) temp = temp + A_(i, j) * x[kx + i * incx];
-                x[kx + j * incx] = temp;
-            }
-        }
-    }
+    TR *xs = static_cast<TR *>(blas_scratch_acquire((std::size_t)n * sizeof(TR)));
+    for (std::ptrdiff_t i = 0; i < n; ++i) xs[i] = x[base + (std::ptrdiff_t)i * incx];
+    mtrmv_contig(UPLO == 'U', TRANS != 'N', nounit, n, a, (std::size_t)lda, xs);
+    for (std::ptrdiff_t i = 0; i < n; ++i) x[base + (std::ptrdiff_t)i * incx] = xs[i];
+    blas_scratch_release(xs);
 }
 
 extern "C" {

@@ -12,6 +12,7 @@
 #include "mf_util.h"
 #include "mf_pred.h"
 #include "mf_kernels.h"
+#include "../common/blas_alloc.h"
 #ifdef _OPENMP
 #include <omp.h>
 #include "../common/blas_omp.h"
@@ -97,8 +98,7 @@ static bool msbmv_axpydot(bool upper, std::ptrdiff_t n, std::ptrdiff_t k, const 
     std::ptrdiff_t num_cpu = mf_omp::band_bounds(n, nthreads, 3, 4, MSBMV_MAX_CPUS, range);
     if (num_cpu <= 1) return false;
 
-    TR *buf = static_cast<TR *>(std::calloc((std::size_t)num_cpu * n, sizeof(TR)));
-    if (!buf) return false;
+    TR *buf = static_cast<TR *>(blas_scratch_acquire_zeroed((std::size_t)num_cpu * n, sizeof(TR)));
 
     #pragma omp parallel for schedule(static, 1) num_threads(num_cpu)
     for (std::ptrdiff_t t = 0; t < num_cpu; ++t)
@@ -141,7 +141,7 @@ static bool msbmv_axpydot(bool upper, std::ptrdiff_t n, std::ptrdiff_t k, const 
         mf_omp::band_row_window(t, upper, range, n, k, lo, hi);
         for (std::ptrdiff_t i = lo; i < hi; ++i) y[i] = y[i] + alpha * slot[i];
     }
-    std::free(buf);
+    blas_scratch_release(buf);
     return true;
 }
 
@@ -162,16 +162,15 @@ __attribute__((noinline)) static bool msbmv_omp(
     /* Strided: gather x AND y to contiguous scratch, run the SIMD'd threaded
      * core, scatter y back — O(N) gather vs the scalar per-row row-gather, and
      * the core is SIMD. Mirrors the serial strided path but threaded. */
-    TR *xs = static_cast<TR *>(std::malloc((std::size_t)n * sizeof(TR)));
-    TR *ys = static_cast<TR *>(std::malloc((std::size_t)n * sizeof(TR)));
-    if (!xs || !ys) { std::free(xs); std::free(ys); return false; }
+    TR *xs = static_cast<TR *>(blas_scratch_acquire((std::size_t)n * sizeof(TR)));
+    TR *ys = static_cast<TR *>(blas_scratch_acquire((std::size_t)n * sizeof(TR)));
     mf_kernels::gather_strided(n, x, incx, xs);
     mf_kernels::gather_strided(n, y, incy, ys);
     bool ok = msbmv_axpydot(upper, n, k, a, lda, xs, alpha, ys, nthreads);
     if (ok)
         mf_kernels::scatter_strided(n, y, incy, ys);
-    std::free(xs);
-    std::free(ys);
+    blas_scratch_release(xs);
+    blas_scratch_release(ys);
     return ok;
 }
 #endif
@@ -206,55 +205,14 @@ static void msbmv_core(
 
     /* Strided: gather x and the beta-scaled y into contiguous scratch, run the
      * SIMD contiguous core (y += alpha*A*x), scatter y back. O(N) gather/scatter
-     * vs O(N*K) band work; the in-place strided walk is the alloc-fail fallback. */
-    TR *xs = static_cast<TR *>(std::malloc((std::size_t)n * sizeof(TR)));
-    TR *ys = static_cast<TR *>(std::malloc((std::size_t)n * sizeof(TR)));
-    if (xs && ys) {
-        mf_kernels::gather_strided(n, x, incx, xs);
-        mf_kernels::gather_strided(n, y, incy, ys);
-        msbmv_contig(UPLO == 'U', n, k, a, (std::size_t)lda, xs, alpha, ys);
-        mf_kernels::scatter_strided(n, y, incy, ys);
-        std::free(xs); std::free(ys);
-        return;
-    }
-    std::free(xs); std::free(ys);
-
-    std::ptrdiff_t kx = (incx < 0) ? -(n - 1) * incx : 0;
-    std::ptrdiff_t ky = (incy < 0) ? -(n - 1) * incy : 0;
-    if (UPLO == 'U') {
-        std::ptrdiff_t jx = kx, jy = ky;
-        for (std::ptrdiff_t j = 0; j < n; ++j) {
-            const TR t1 = alpha * x[jx];
-            TR t2 = zero_dd;
-            std::ptrdiff_t ix = kx, iy = ky;
-            const std::ptrdiff_t L = k - j;
-            const std::ptrdiff_t i_lo = (j - k > 0) ? (j - k) : 0;
-            for (std::ptrdiff_t i = i_lo; i < j; ++i) {
-                y[iy] = y[iy] + t1 * A_(L + i, j);
-                t2 = t2 + A_(L + i, j) * x[ix];
-                ix += incx; iy += incy;
-            }
-            y[jy] = y[jy] + t1 * A_(k, j) + alpha * t2;
-            jx += incx; jy += incy;
-            if (j >= k) { kx += incx; ky += incy; }
-        }
-    } else {
-        std::ptrdiff_t jx = kx, jy = ky;
-        for (std::ptrdiff_t j = 0; j < n; ++j) {
-            const TR t1 = alpha * x[jx];
-            TR t2 = zero_dd;
-            y[jy] = y[jy] + t1 * A_(0, j);
-            std::ptrdiff_t ix = jx, iy = jy;
-            const std::ptrdiff_t i_hi = (j + k + 1 < n) ? (j + k + 1) : n;
-            for (std::ptrdiff_t i = j + 1; i < i_hi; ++i) {
-                ix += incx; iy += incy;
-                y[iy] = y[iy] + t1 * A_(i - j, j);
-                t2 = t2 + A_(i - j, j) * x[ix];
-            }
-            y[jy] = y[jy] + alpha * t2;
-            jx += incx; jy += incy;
-        }
-    }
+     * vs O(N*K) band work. */
+    TR *xs = static_cast<TR *>(blas_scratch_acquire((std::size_t)n * sizeof(TR)));
+    TR *ys = static_cast<TR *>(blas_scratch_acquire((std::size_t)n * sizeof(TR)));
+    mf_kernels::gather_strided(n, x, incx, xs);
+    mf_kernels::gather_strided(n, y, incy, ys);
+    msbmv_contig(UPLO == 'U', n, k, a, (std::size_t)lda, xs, alpha, ys);
+    mf_kernels::scatter_strided(n, y, incy, ys);
+    blas_scratch_release(xs); blas_scratch_release(ys);
 }
 
 extern "C" {

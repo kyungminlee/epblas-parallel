@@ -32,7 +32,7 @@
  * globally. This replaces the old OpenBLAS zhbmv_thread port (per-thread size-n
  * private slots + two partition functions + a band-aware reduction fold whose
  * O(n*nthreads) serial cost floored the speedup) -- the only serial cost is now
- * one malloc(n) for the strided-x gather, so speedup climbs toward nthreads.
+ * one n-element scratch allocation for the strided-x gather, so speedup climbs toward nthreads.
  * Row-gather work is uniform 2K+1 per interior row, so an even row split needs
  * no load-balancer (the deleted sqrt partition existed for the column scatter's
  * triangular per-column ramp).
@@ -49,6 +49,7 @@
 #include "../common/epblas_facade.h"
 #ifdef _OPENMP
 #include <stdlib.h>
+#include "../common/blas_alloc.h"
 #include <omp.h>
 #include "../common/blas_omp.h"
 #endif
@@ -63,7 +64,7 @@ static inline TC cconj(TC z) { return ~z; }
 /* Thread-entry threshold = the measured break-even where par4 < par1 (forking
  * actually beats our own serial gather). The register-resident serial gather is
  * fast, so threading only pays once N amortizes the parallel region's fork/join
- * (+ the strided-x malloc). yhbmv's region has LESS overhead than ytbmv's (no
+ * (+ the strided-x scratch allocation). yhbmv's region has LESS overhead than ytbmv's (no
  * barrier, no copy-back, no scratch) and HEAVIER per-row work than esbmv (complex
  * MAC), both pushing break-even WAY below their 320: measured break-even is
  * complex band dot amortizes the barrier-free fork almost immediately. Only
@@ -244,8 +245,7 @@ __attribute__((noinline)) static ptrdiff_t yhbmv_omp(
     const TC *xptr = x;
     TC *xbuf = NULL;
     if (incx != 1) {
-        xbuf = (TC *)malloc((size_t)n * sizeof(TC));
-        if (!xbuf) return 0;
+        xbuf = (TC *)blas_scratch_acquire((size_t)n * sizeof(TC));
         for (ptrdiff_t i = 0; i < n; ++i) xbuf[i] = x[i * incx];
         xptr = xbuf;
     }
@@ -258,7 +258,7 @@ __attribute__((noinline)) static ptrdiff_t yhbmv_omp(
         hbmv_rowgather(upper, n, k, lo, hi, a, lda, xptr, alpha, y, incy);
     }
 
-    free(xbuf);
+    blas_scratch_release(xbuf);
     return 1;
 }
 #endif /* _OPENMP */

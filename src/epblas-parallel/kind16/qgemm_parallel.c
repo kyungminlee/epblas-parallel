@@ -30,6 +30,7 @@
 #include <stddef.h>
 #include "../common/blas_omp.h"
 #endif
+#include "../common/blas_alloc.h"
 
 typedef qgemm_TR TR;
 
@@ -122,41 +123,38 @@ static void qgemm_core(
      * `omp single` (implicit barrier), then `omp for` over the ic loop. */
     const size_t ap_bytes = (size_t)blas_round_up(MC, MR) * KC * sizeof(TR);
     const size_t bp_bytes = (size_t)KC * blas_round_up(NC, NR) * sizeof(TR);
-    TR *Bp = aligned_alloc(64, (bp_bytes + 63) & ~(size_t)63);
-    if (!Bp) return;
+    TR *Bp = blas_scratch_acquire(bp_bytes);
 #ifdef _OPENMP
     #pragma omp parallel
 #endif
     {
-        TR *Ap = aligned_alloc(64, (ap_bytes + 63) & ~(size_t)63);
-        if (Ap) {
-            for (ptrdiff_t jc = 0; jc < n; jc += NC) {
-                const ptrdiff_t jb = (n - jc < NC) ? (n - jc) : NC;
-                for (ptrdiff_t pc = 0; pc < k; pc += KC) {
-                    const ptrdiff_t pb = (k - pc < KC) ? (k - pc) : KC;
+        TR *Ap = blas_scratch_acquire(ap_bytes);
+        for (ptrdiff_t jc = 0; jc < n; jc += NC) {
+            const ptrdiff_t jb = (n - jc < NC) ? (n - jc) : NC;
+            for (ptrdiff_t pc = 0; pc < k; pc += KC) {
+                const ptrdiff_t pb = (k - pc < KC) ? (k - pc) : KC;
 #ifdef _OPENMP
-                    #pragma omp single
+                #pragma omp single
 #endif
-                    qgemm_pack_B(b, ldb, pc, jc, pb, jb, tb, Bp);
-                    /* implicit barrier at end of `single` makes Bp safe to
-                     * read in the for below. */
+                qgemm_pack_B(b, ldb, pc, jc, pb, jb, tb, Bp);
+                /* implicit barrier at end of `single` makes Bp safe to
+                 * read in the for below. */
 #ifdef _OPENMP
-                    #pragma omp for schedule(static)
+                #pragma omp for schedule(static)
 #endif
-                    for (ptrdiff_t ic = 0; ic < m; ic += MC) {
-                        const ptrdiff_t ib = (m - ic < MC) ? (m - ic) : MC;
-                        qgemm_pack_A(a, lda, ic, pc, ib, pb, ta, Ap);
-                        qgemm_macro_kernel(ib, jb, pb, alpha, Ap, Bp,
-                                           &c[(size_t)jc * ldc + ic], ldc);
-                    }
-                    /* implicit barrier at end of `for` keeps Bp stable for
-                     * the next (jc, pc) iteration. */
+                for (ptrdiff_t ic = 0; ic < m; ic += MC) {
+                    const ptrdiff_t ib = (m - ic < MC) ? (m - ic) : MC;
+                    qgemm_pack_A(a, lda, ic, pc, ib, pb, ta, Ap);
+                    qgemm_macro_kernel(ib, jb, pb, alpha, Ap, Bp,
+                                       &c[(size_t)jc * ldc + ic], ldc);
                 }
+                /* implicit barrier at end of `for` keeps Bp stable for
+                 * the next (jc, pc) iteration. */
             }
         }
-        free(Ap);
+        blas_scratch_release(Ap);
     }
-    free(Bp);
+    blas_scratch_release(Bp);
 }
 
 EPBLAS_FACADE_GEMM(qgemm, TR)

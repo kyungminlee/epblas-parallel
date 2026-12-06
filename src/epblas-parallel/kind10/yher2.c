@@ -6,6 +6,7 @@
 
 #include <stddef.h>
 #include <stdlib.h>
+#include "../common/blas_alloc.h"
 #include <stdbool.h>
 #include "rank2c_x87_core.h"
 #include "../common/blas_char.h"
@@ -210,8 +211,7 @@ static void yher2_core(
     }
 
     /* Threaded strided: gather x/y into contiguous scratch and run the threaded
-     * stride-1 core. x/y read-only (only A written) so no scatter-back. Direct
-     * strided walk is the alloc-failure fallback. */
+     * stride-1 core. x/y read-only (only A written) so no scatter-back. */
     {
         const ptrdiff_t kx0 = (incx < 0) ? -(n - 1) * incx : 0;
         const ptrdiff_t ky0 = (incy < 0) ? -(n - 1) * incy : 0;
@@ -227,21 +227,16 @@ static void yher2_core(
         if (n <= YHER2_STACK_N) {
             xc = stackbuf; yc = stackbuf + n;
         } else {
-            heap = (TC *)malloc((size_t)2 * n * sizeof(TC));
-            xc = heap; yc = heap ? heap + n : NULL;
+            heap = (TC *)blas_scratch_acquire((size_t)2 * n * sizeof(TC));
+            xc = heap; yc = heap + n;
         }
-        if (xc && yc) {
-            ptrdiff_t ix = kx0, iy = ky0;
-            for (ptrdiff_t k = 0; k < n; ++k) {
-                xc[k] = x[ix]; yc[k] = y[iy];
-                ix += incx; iy += incy;
-            }
-            yher2_contig(UPLO, n, alpha, xc, yc, a, lda);
-            free(heap);
-            return;
+        ptrdiff_t ix = kx0, iy = ky0;
+        for (ptrdiff_t k = 0; k < n; ++k) {
+            xc[k] = x[ix]; yc[k] = y[iy];
+            ix += incx; iy += incy;
         }
-        free(heap);
-        yher2_strided(UPLO, n, alpha, x, incx, y, incy, a, lda);
+        yher2_contig(UPLO, n, alpha, xc, yc, a, lda);
+        blas_scratch_release(heap);
     }
 }
 

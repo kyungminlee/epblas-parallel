@@ -19,7 +19,7 @@
  * into a shared scratch buffer y, one barrier, then copies its own range back to
  * x. No per-thread buffer, no zero-fill, no O(n*nthreads) reduction (what
  * OpenBLAS tbmv_thread pays AND what an earlier private-slot port here paid) --
- * the only serial cost is one malloc(n), so speedup climbs toward nthreads
+ * the only serial cost is one n-element scratch allocation, so speedup climbs toward nthreads
  * instead of capping. The orchestration is a noinline helper so its bookkeeping
  * does not crowd the serial reference's x87 allocator.
  */
@@ -30,6 +30,7 @@
 #include <ctype.h>
 #ifdef _OPENMP
 #include <stdlib.h>
+#include "../common/blas_alloc.h"
 #include <omp.h>
 #include "../common/blas_omp.h"
 #endif
@@ -75,20 +76,20 @@ static void etbmv_contig_trans(char UPLO, bool nounit, ptrdiff_t n, ptrdiff_t k,
 /* Thread-entry thresholds = the measured break-even where par4 < par1 (forking
  * actually beats our own serial path). Both serial paths are register-resident
  * (NoTrans in-place gather, Trans dot), so threading only pays once N is large
- * enough to amortize the threaded path's malloc(n) + copy-back + fork/join.
+ * enough to amortize the threaded path's n-element scratch allocation + copy-back + fork/join.
  * Below these the serial path wins — and beats ob's threaded path too — so we
  * never fork into a loss. NoTrans's fast in-place-gather serial pushes its
  * break-even up near Trans's (it was 512 back when serial NoTrans was the slower
  * column scatter). Calibrated at K=16. */
 #define ETBMV_OMP_MIN_N 768   /* NoTrans/ConjNoTrans: break-even ~N=700 */
-#define ETBMV_OMP_MIN_T 1024  /* Trans strided: break-even ~N=800 (2nd xbuf malloc) */
+#define ETBMV_OMP_MIN_T 1024  /* Trans strided: break-even ~N=800 (2nd xbuf scratch) */
 /* Contiguous Trans breaks even lower under OMP=4: the serial fallback there is
  * NOT free -- it runs in a process with a live 4-thread hot team whose 3 idle
  * spinners draw package power and clip core-2 turbo, inflating the serial path
  * ~10% (par1 6915 -> par4 7654 at N=512) even though it never enters a parallel
- * region. Threading at 512 reclaims those cores; the fork/malloc/barrier tax is
+ * region. Threading at 512 reclaims those cores; the fork/allocation/barrier tax is
  * repaid by running on 4 non-throttled cores instead of 1 throttled one. Only
- * the contiguous path (single malloc(n)) qualifies; strided keeps 1024. K=16. */
+ * the contiguous path (single n-element scratch) qualifies; strided keeps 1024. K=16. */
 #define ETBMV_OMP_MIN_TC 512  /* Trans, incx==1: break-even under OMP=4 hot team */
 #define ETBMV_MAX_CPUS 256
 
@@ -302,13 +303,11 @@ __attribute__((noinline)) static ptrdiff_t etbmv_omp(
     const TR *xptr = x;
     TR *xbuf = NULL;
     if (incx != 1) {
-        xbuf = (TR *)malloc((size_t)n * sizeof(TR));
-        if (!xbuf) return 0;
+        xbuf = (TR *)blas_scratch_acquire((size_t)n * sizeof(TR));
         for (ptrdiff_t i = 0; i < n; ++i) xbuf[i] = x[i * incx];
         xptr = xbuf;
     }
-    TR *y = (TR *)malloc((size_t)n * sizeof(TR));
-    if (!y) { free(xbuf); return 0; }
+    TR *y = (TR *)blas_scratch_acquire((size_t)n * sizeof(TR));
 
     #pragma omp parallel num_threads(nthreads)
     {
@@ -321,7 +320,7 @@ __attribute__((noinline)) static ptrdiff_t etbmv_omp(
         else           for (ptrdiff_t i = lo; i < hi; ++i) x[i * incx] = y[i];
     }
 
-    free(y); free(xbuf);
+    blas_scratch_release(y); blas_scratch_release(xbuf);
     return 1;
 }
 #endif /* _OPENMP */

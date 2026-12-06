@@ -27,6 +27,7 @@
 #include <omp.h>
 #include "../common/blas_omp.h"
 #endif
+#include "../common/blas_alloc.h"
 
 typedef qsymm_TR TR;
 
@@ -81,77 +82,71 @@ static void qsymm_core(
     const size_t ap_bytes = (size_t)blas_round_up(MC, MR) * KC * sizeof(TR);
     const size_t bp_bytes = (size_t)KC * blas_round_up(NC, NR) * sizeof(TR);
 
-    /* Pre-allocate the shared Bp and one private Ap per thread BEFORE the
-     * region: a thread that skipped the loop on a failed in-region alloc
-     * would deadlock the others at the Bp barrier. */
-    TR *Bp = aligned_alloc(64, (bp_bytes + 63) & ~(size_t)63);
-    TR **Ap_arr = Bp ? calloc((size_t)nthreads, sizeof(TR *)) : NULL;
-    bool alloc_ok = (Bp && Ap_arr);
-    for (ptrdiff_t t = 0; alloc_ok && t < nthreads; ++t) {
-        Ap_arr[t] = aligned_alloc(64, (ap_bytes + 63) & ~(size_t)63);
-        if (!Ap_arr[t]) alloc_ok = 0;
-    }
-    if (alloc_ok) {
+    /* Allocate the shared Bp and one private Ap per thread before the
+     * region. */
+    TR *Bp = blas_scratch_acquire(bp_bytes);
+    TR **Ap_arr = blas_scratch_acquire_zeroed((size_t)nthreads, sizeof(TR *));
+    for (ptrdiff_t t = 0; t < nthreads; ++t)
+        Ap_arr[t] = blas_scratch_acquire(ap_bytes);
 #ifdef _OPENMP
-        #pragma omp parallel num_threads(nthreads)
+    #pragma omp parallel num_threads(nthreads)
 #endif
-        {
+    {
 #ifdef _OPENMP
-            const ptrdiff_t tid = blas_omp_thread_num();
-            const ptrdiff_t nth = blas_omp_num_threads();
+        const ptrdiff_t tid = blas_omp_thread_num();
+        const ptrdiff_t nth = blas_omp_num_threads();
 #else
-            const ptrdiff_t tid = 0, nth = 1;
+        const ptrdiff_t tid = 0, nth = 1;
 #endif
-            TR *Ap = Ap_arr[tid];
+        TR *Ap = Ap_arr[tid];
 
-            const ptrdiff_t m_chunk = blas_round_up((m + nth - 1) / nth, MR);
-            const ptrdiff_t m_lo = tid * m_chunk;
-            ptrdiff_t m_hi = m_lo + m_chunk;
-            if (m_hi > m) m_hi = m;
+        const ptrdiff_t m_chunk = blas_round_up((m + nth - 1) / nth, MR);
+        const ptrdiff_t m_lo = tid * m_chunk;
+        ptrdiff_t m_hi = m_lo + m_chunk;
+        if (m_hi > m) m_hi = m;
 
-            /* C := beta*C over this thread's rows only (handles beta 0/1). */
-            if (beta != 1.0Q && m_lo < m_hi) {
-                for (ptrdiff_t j = 0; j < n; ++j) {
-                    TR *cj = &c[(size_t)j * ldc];
-                    if (beta == 0.0Q) for (ptrdiff_t i = m_lo; i < m_hi; ++i) cj[i]  = 0.0Q;
-                    else              for (ptrdiff_t i = m_lo; i < m_hi; ++i) cj[i] *= beta;
-                }
+        /* C := beta*C over this thread's rows only (handles beta 0/1). */
+        if (beta != 1.0Q && m_lo < m_hi) {
+            for (ptrdiff_t j = 0; j < n; ++j) {
+                TR *cj = &c[(size_t)j * ldc];
+                if (beta == 0.0Q) for (ptrdiff_t i = m_lo; i < m_hi; ++i) cj[i]  = 0.0Q;
+                else              for (ptrdiff_t i = m_lo; i < m_hi; ++i) cj[i] *= beta;
             }
+        }
 
-            for (ptrdiff_t jc = 0; jc < n; jc += NC) {
-                const ptrdiff_t jb = (n - jc < NC) ? (n - jc) : NC;
-                for (ptrdiff_t pc = 0; pc < k; pc += KC) {
-                    const ptrdiff_t pb = (k - pc < KC) ? (k - pc) : KC;
+        for (ptrdiff_t jc = 0; jc < n; jc += NC) {
+            const ptrdiff_t jb = (n - jc < NC) ? (n - jc) : NC;
+            for (ptrdiff_t pc = 0; pc < k; pc += KC) {
+                const ptrdiff_t pb = (k - pc < KC) ? (k - pc) : KC;
 #ifdef _OPENMP
-                    #pragma omp barrier
-                    #pragma omp single
+                #pragma omp barrier
+                #pragma omp single
 #endif
-                    {
-                        if (SIDE == 'L')
-                            qgemm_pack_B(b, ldb, pc, jc, pb, jb, 'N', Bp);
-                        else
-                            qsymm_pack_b_sym(a, lda, pc, jc, pb, jb, UPLO, Bp);
-                    }
-                    /* implicit barrier at end of `single` → Bp safe to read */
+                {
+                    if (SIDE == 'L')
+                        qgemm_pack_B(b, ldb, pc, jc, pb, jb, 'N', Bp);
+                    else
+                        qsymm_pack_b_sym(a, lda, pc, jc, pb, jb, UPLO, Bp);
+                }
+                /* implicit barrier at end of `single` → Bp safe to read */
 
-                    for (ptrdiff_t ic = m_lo; ic < m_hi; ic += MC) {
-                        const ptrdiff_t ib = (m_hi - ic < MC) ? (m_hi - ic) : MC;
-                        if (SIDE == 'L')
-                            qsymm_pack_a_sym(a, lda, ic, pc, ib, pb, UPLO, Ap);
-                        else
-                            qgemm_pack_A(b, ldb, ic, pc, ib, pb, 'N', Ap);
+                for (ptrdiff_t ic = m_lo; ic < m_hi; ic += MC) {
+                    const ptrdiff_t ib = (m_hi - ic < MC) ? (m_hi - ic) : MC;
+                    if (SIDE == 'L')
+                        qsymm_pack_a_sym(a, lda, ic, pc, ib, pb, UPLO, Ap);
+                    else
+                        qgemm_pack_A(b, ldb, ic, pc, ib, pb, 'N', Ap);
 
-                        qgemm_macro_kernel(ib, jb, pb, alpha, Ap, Bp,
-                                           &c[(size_t)jc * ldc + ic], ldc);
-                    }
+                    qgemm_macro_kernel(ib, jb, pb, alpha, Ap, Bp,
+                                       &c[(size_t)jc * ldc + ic], ldc);
                 }
             }
         }
     }
 
-    for (ptrdiff_t t = 0; t < nthreads && Ap_arr; ++t) free(Ap_arr[t]);
-    free(Ap_arr);
-    free(Bp);
+    for (ptrdiff_t t = 0; t < nthreads; ++t) blas_scratch_release(Ap_arr[t]);
+    blas_scratch_release(Ap_arr);
+    blas_scratch_release(Bp);
 }
 
 EPBLAS_FACADE_SYMM(qsymm, TR)

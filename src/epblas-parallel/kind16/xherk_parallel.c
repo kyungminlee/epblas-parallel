@@ -36,6 +36,7 @@
 
 #include "xherk_kernel.h"
 #include "../common/blas_omp.h"
+#include "../common/blas_alloc.h"
 #include "../common/blas_char.h"
 #include "../common/blas_math.h"
 #include "xl3_complex.h"
@@ -119,9 +120,8 @@ static void xherk_core(
     long nnk = (long)n * (long)n * (long)k;
     if (nnk < 64L * 64L * 64L) nthreads = 1;
 
-    /* One shared B-pack, one private A-pack per thread, all allocated BEFORE
-     * the region: a thread that skipped the loop on a failed in-region alloc
-     * would deadlock the others at the Bp barrier. */
+    /* One shared B-pack, one private A-pack per thread, all allocated before
+     * the region. */
     /* Persistent grow-only thread-local pack arena: Bp | per-thread Ap slots
      * in one block, carved on the calling thread; only the small Ap_arr
      * pointer array stays per-call. See blas_pack_arena.h for why it outlives
@@ -133,76 +133,73 @@ static void xherk_core(
     const size_t need  = bp_al + (size_t)nthreads * ap_al;
     g_pack = blas_pack_arena_reserve(g_pack, &g_pack_cap, need);
     TR *Bp = g_pack;
-    TR **Ap_arr = g_pack ? calloc((size_t)nthreads, sizeof(TR *)) : NULL;
-    bool alloc_ok = (g_pack && Ap_arr);
-    for (ptrdiff_t t = 0; alloc_ok && t < nthreads; ++t)
+    TR **Ap_arr = blas_scratch_acquire_zeroed((size_t)nthreads, sizeof(TR *));
+    for (ptrdiff_t t = 0; t < nthreads; ++t)
         Ap_arr[t] = (TR *)(void *)((char *)g_pack + bp_al + (size_t)t * ap_al);
-    if (alloc_ok) {
 #ifdef _OPENMP
-        #pragma omp parallel num_threads(nthreads)
+    #pragma omp parallel num_threads(nthreads)
 #endif
-        {
+    {
 #ifdef _OPENMP
-            const ptrdiff_t tid = blas_omp_thread_num();
-            const ptrdiff_t nth = blas_omp_num_threads();
+        const ptrdiff_t tid = blas_omp_thread_num();
+        const ptrdiff_t nth = blas_omp_num_threads();
 #else
-            const ptrdiff_t tid = 0, nth = 1;
+        const ptrdiff_t tid = 0, nth = 1;
 #endif
-            TR *Ap = Ap_arr[tid];
+        TR *Ap = Ap_arr[tid];
 
-            /* M-axis (= N output rows) partition into per-thread chunks, sized
-             * by triangular AREA so each thread carries equal work (an equal-
-             * row split caps the speedup at ~16/7 — the fat-end thread hogs
-             * 7/16 of a triangular output). */
-            ptrdiff_t m_lo, m_hi;
-            qtri_row_bounds(UPLO, n, nth, tid, MR, &m_lo, &m_hi);
+        /* M-axis (= N output rows) partition into per-thread chunks, sized
+         * by triangular AREA so each thread carries equal work (an equal-
+         * row split caps the speedup at ~16/7 — the fat-end thread hogs
+         * 7/16 of a triangular output). */
+        ptrdiff_t m_lo, m_hi;
+        qtri_row_bounds(UPLO, n, nth, tid, MR, &m_lo, &m_hi);
 
-            for (ptrdiff_t js = 0; js < n; js += NC) {
-                const ptrdiff_t jb = (n - js < NC) ? (n - js) : NC;
+        for (ptrdiff_t js = 0; js < n; js += NC) {
+            const ptrdiff_t jb = (n - js < NC) ? (n - js) : NC;
 
-                ptrdiff_t m_lo_eff = (UPLO == 'L' && m_lo < js) ? js : m_lo;
-                ptrdiff_t m_hi_eff = (UPLO == 'U' && m_hi > js + jb) ? (js + jb) : m_hi;
-                if (m_lo_eff & (MR - 1)) m_lo_eff &= ~(MR - 1);
-                if (m_lo_eff < m_lo) m_lo_eff = m_lo;
+            ptrdiff_t m_lo_eff = (UPLO == 'L' && m_lo < js) ? js : m_lo;
+            ptrdiff_t m_hi_eff = (UPLO == 'U' && m_hi > js + jb) ? (js + jb) : m_hi;
+            if (m_lo_eff & (MR - 1)) m_lo_eff &= ~(MR - 1);
+            if (m_lo_eff < m_lo) m_lo_eff = m_lo;
 
-                for (ptrdiff_t ls = 0; ls < k; ls += KC) {
-                    const ptrdiff_t pb = (k - ls < KC) ? (k - ls) : KC;
+            for (ptrdiff_t ls = 0; ls < k; ls += KC) {
+                const ptrdiff_t pb = (k - ls < KC) ? (k - ls) : KC;
 
 #ifdef _OPENMP
-                    #pragma omp barrier
-                    #pragma omp single
+                #pragma omp barrier
+                #pragma omp single
 #endif
-                    {
-                        if (TRANS == 'N')
-                            qblas_xgemm_tcopy(pb, jb, conj_b_pack, &a[((size_t)ls * lda + js) * 2], lda, Bp);
-                        else
-                            qblas_xgemm_ncopy(pb, jb, conj_b_pack, &a[((size_t)js * lda + ls) * 2], lda, Bp);
-                    }
-                    /* implicit barrier at end of `single` → Bp safe to read */
+                {
+                    if (TRANS == 'N')
+                        qblas_xgemm_tcopy(pb, jb, conj_b_pack, &a[((size_t)ls * lda + js) * 2], lda, Bp);
+                    else
+                        qblas_xgemm_ncopy(pb, jb, conj_b_pack, &a[((size_t)js * lda + ls) * 2], lda, Bp);
+                }
+                /* implicit barrier at end of `single` → Bp safe to read */
 
-                    for (ptrdiff_t is = m_lo_eff; is < m_hi_eff; is += MC) {
-                        const ptrdiff_t min_i = (m_hi_eff - is < MC) ? (m_hi_eff - is) : MC;
+                for (ptrdiff_t is = m_lo_eff; is < m_hi_eff; is += MC) {
+                    const ptrdiff_t min_i = (m_hi_eff - is < MC) ? (m_hi_eff - is) : MC;
 
-                        if (TRANS == 'N')
-                            qblas_xgemm_tcopy(pb, min_i, conj_a_pack, &a[((size_t)ls * lda + is) * 2], lda, Ap);
-                        else
-                            qblas_xgemm_ncopy(pb, min_i, conj_a_pack, &a[((size_t)is * lda + ls) * 2], lda, Ap);
+                    if (TRANS == 'N')
+                        qblas_xgemm_tcopy(pb, min_i, conj_a_pack, &a[((size_t)ls * lda + is) * 2], lda, Ap);
+                    else
+                        qblas_xgemm_ncopy(pb, min_i, conj_a_pack, &a[((size_t)is * lda + ls) * 2], lda, Ap);
 
-                        TR *cij = &c[((size_t)js * ldc + is) * 2];
-                        const ptrdiff_t off = is - js;
+                    TR *cij = &c[((size_t)js * ldc + is) * 2];
+                    const ptrdiff_t off = is - js;
 
-                        /* Single pass: alpha·A·Aᴴ + single-add Hermitian merge. */
-                        if (UPLO == 'U')
-                            qblas_xherk_kernel_u(min_i, jb, pb, alphar, 0.0Q, Ap, Bp, cij, ldc, off);
-                        else
-                            qblas_xherk_kernel_l(min_i, jb, pb, alphar, 0.0Q, Ap, Bp, cij, ldc, off);
-                    }
+                    /* Single pass: alpha·A·Aᴴ + single-add Hermitian merge. */
+                    if (UPLO == 'U')
+                        qblas_xherk_kernel_u(min_i, jb, pb, alphar, 0.0Q, Ap, Bp, cij, ldc, off);
+                    else
+                        qblas_xherk_kernel_l(min_i, jb, pb, alphar, 0.0Q, Ap, Bp, cij, ldc, off);
                 }
             }
         }
     }
 
-    free(Ap_arr);
+    blas_scratch_release(Ap_arr);
 }
 
 /* Emit xherk_ (LP64) + xherk_64_ (ILP64) around the shared ptrdiff_t core.

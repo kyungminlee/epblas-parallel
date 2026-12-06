@@ -21,6 +21,7 @@
 #include <stddef.h>
 #include <stdbool.h>
 #include <stdlib.h>
+#include "../common/blas_alloc.h"
 #include "../common/blas_char.h"
 #include <ctype.h>
 #include "../common/epblas_facade.h"
@@ -464,7 +465,7 @@ __attribute__((noinline)) static bool ytpsv_omp(
 }
 #endif
 
-static bool ytpsv_gathered(char uplo, char trans, char diag, ptrdiff_t n,
+static void ytpsv_gathered(char uplo, char trans, char diag, ptrdiff_t n,
                            const TC *restrict ap, TC *restrict x, ptrdiff_t incx);
 
 static void ytpsv_core(
@@ -489,14 +490,14 @@ static void ytpsv_core(
      * excluded — its contiguous form is the same verbatim netlib loop and
      * ties the strided references (~0.5%, inside the gather tax), the same
      * no-headroom shape as the contiguous dispatch below already documents.
-     * malloc failure (gathered returns false) falls through to the direct
-     * strided walk. The helper is noinline and lives after this function:
+     * The helper is noinline and lives after this function:
      * inlining its 16KB stack buffer and loops here shifted the contiguous
      * plain-Trans solve loop to an unlucky offset (LTN/LTU serial
      * 0.999 -> ~1.047 vs the gfortran reference on an untouched path). */
-    if (incx != 1 && (TRANS == 'N' || !noconj)
-        && ytpsv_gathered(uplo, trans, diag, n, ap, x, incx))
+    if (incx != 1 && (TRANS == 'N' || !noconj)) {
+        ytpsv_gathered(uplo, trans, diag, n, ap, x, incx);
         return;
+    }
 
 #ifdef _OPENMP
     if (incx == 1 && n >= YTPSV_OMP_MIN && blas_omp_max_threads() > 1
@@ -520,7 +521,7 @@ static void ytpsv_core(
 }
 
 __attribute__((noinline, noclone))
-static bool ytpsv_gathered(char uplo, char trans, char diag, ptrdiff_t n,
+static void ytpsv_gathered(char uplo, char trans, char diag, ptrdiff_t n,
                            const TC *restrict ap, TC *restrict x, ptrdiff_t incx)
 {
     enum { YTPSV_STACK_N = 512 };
@@ -528,16 +529,14 @@ static bool ytpsv_gathered(char uplo, char trans, char diag, ptrdiff_t n,
     TC *heap = NULL;
     TC *xc = (n <= YTPSV_STACK_N)
         ? stackbuf
-        : (heap = (TC *)malloc((size_t)n * sizeof(TC)));
-    if (!xc) return false;
+        : (heap = (TC *)blas_scratch_acquire((size_t)n * sizeof(TC)));
     const ptrdiff_t kx0 = (incx < 0) ? -(n - 1) * incx : 0;
     ptrdiff_t ix = kx0;
     for (ptrdiff_t i = 0; i < n; ++i) { xc[i] = x[ix]; ix += incx; }
     ytpsv_core(uplo, trans, diag, n, ap, xc, 1);
     ix = kx0;
     for (ptrdiff_t i = 0; i < n; ++i) { x[ix] = xc[i]; ix += incx; }
-    free(heap);
-    return true;
+    blas_scratch_release(heap);
 }
 
 EPBLAS_FACADE_TPMV(ytpsv, TC)

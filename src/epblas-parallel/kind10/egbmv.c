@@ -37,13 +37,14 @@
 #include "../common/blas_omp.h"
 #ifdef _OPENMP
 #include <stdlib.h>
+#include "../common/blas_alloc.h"
 #include <omp.h>
 #endif
 
 /* Thread-entry threshold = measured break-even where par4 < par1 (forking beats
  * our own serial gather). The register-resident serial NoTrans gather is fast, so
  * threading only pays once the output-row count amortizes the parallel region's
- * fork/join (+ any strided-x malloc). Calibrated at KL=KU=16: NoTrans first clean
+ * fork/join (+ any strided-x scratch allocation). Calibrated at KL=KU=16: NoTrans first clean
  * all-win at N=256 (p4/p1: 224->1.017 loss, 256->0.980, 320->0.811). The Trans
  * gather shares this threshold (its break-even is ~256-512; the old 64 made it
  * thread far too early, a 1.7-3.2x loss at N=64-128). #ifndef so the calibration
@@ -266,8 +267,7 @@ __attribute__((noinline)) static ptrdiff_t egbmv_n_omp(
     const TR *xptr = x;
     TR *xbuf = NULL;
     if (incx != 1) {
-        xbuf = (TR *)malloc((size_t)n * sizeof(TR));
-        if (!xbuf) return 0;
+        xbuf = (TR *)blas_scratch_acquire((size_t)n * sizeof(TR));
         for (ptrdiff_t i = 0; i < n; ++i) xbuf[i] = x[(ptrdiff_t)i * incx];
         xptr = xbuf;
     }
@@ -280,7 +280,7 @@ __attribute__((noinline)) static ptrdiff_t egbmv_n_omp(
         gbmv_n_rowgather(m, n, kl, ku, lo, hi, a, lda, xptr, alpha, y, (ptrdiff_t)incy);
     }
 
-    free(xbuf);
+    blas_scratch_release(xbuf);
     return 1;
 }
 
@@ -326,8 +326,7 @@ __attribute__((noinline)) static ptrdiff_t egbmv_t_omp(
     const TR *xptr = x;
     TR *xbuf = NULL;
     if (incx != 1) {
-        xbuf = (TR *)malloc((size_t)m * sizeof(TR));
-        if (!xbuf) return 0;
+        xbuf = (TR *)blas_scratch_acquire((size_t)m * sizeof(TR));
         for (ptrdiff_t i = 0; i < m; ++i) xbuf[i] = x[(ptrdiff_t)i * incx];
         xptr = xbuf;
     }
@@ -340,7 +339,7 @@ __attribute__((noinline)) static ptrdiff_t egbmv_t_omp(
         gbmv_t_colgather(m, n, kl, ku, lo, hi, a, lda, xptr, alpha, y, (ptrdiff_t)incy);
     }
 
-    free(xbuf);
+    blas_scratch_release(xbuf);
     return 1;
 }
 #endif /* _OPENMP */

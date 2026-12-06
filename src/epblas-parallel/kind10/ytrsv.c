@@ -31,6 +31,7 @@
 #include <stddef.h>
 #include "../common/blas_char.h"
 #include <stdlib.h>
+#include "../common/blas_alloc.h"
 #include <ctype.h>
 #include "../common/blas_omp.h"
 #ifdef _OPENMP
@@ -40,7 +41,6 @@
 #include "ygemv_core.h"
 
 typedef _Complex long double TC;
-static const TC ZERO = 0.0L + 0.0Li;
 static inline TC cconj(TC z) { return ~z; }
 
 /* Upper-Trans non-conj inner solve, x87 inline asm: returns
@@ -203,6 +203,7 @@ static inline TC ytrsv_lt_solve(const TC *ai_, const TC *x_, const TC *xi,
     return tre + tim * 1.0iL;
 }
 #else
+static const TC ZERO = 0.0L + 0.0Li;
 /* Portable fallback: two-chain K-unroll (the prior HEAD inner loop). */
 static inline TC ytrsv_ut_solve(const TC *ai, const TC *x, const TC *xi,
                                 ptrdiff_t m) {
@@ -270,26 +271,23 @@ void ytrsv_core(
      * operation order as the netlib column-at-a-time form. Trans/ConjTrans
      * stay on the direct strided walk: their dot-based solves have no
      * contiguous headroom over the references' strided handling (measured
-     * parity), same split as the etbsv gather. The direct walk below also
-     * serves as the alloc-failure fallback. Stack scratch for the common
-     * small-N case avoids malloc latency; spill to the heap for large N. */
+     * parity), same split as the etbsv gather. Stack scratch for the common
+     * small-N case avoids allocator latency; spill to the heap for large N. */
     if (incx != 1 && blas_up(trans) == 'N') {
         enum { YTRSV_STACK_N = 512 };
         TC stackbuf[YTRSV_STACK_N];
         TC *heap = NULL;
         TC *xc = (n <= YTRSV_STACK_N)
             ? stackbuf
-            : (heap = (TC *)malloc((size_t)n * sizeof(TC)));
-        if (xc) {
-            const ptrdiff_t kx0 = (incx < 0) ? -(n - 1) * incx : 0;
-            ptrdiff_t ix = kx0;
-            for (ptrdiff_t i = 0; i < n; ++i) { xc[i] = x[ix]; ix += incx; }
-            ytrsv_core(uplo, trans, diag, n, a, lda, xc, 1);
-            ix = kx0;
-            for (ptrdiff_t i = 0; i < n; ++i) { x[ix] = xc[i]; ix += incx; }
-            free(heap);
-            return;
-        }
+            : (heap = (TC *)blas_scratch_acquire((size_t)n * sizeof(TC)));
+        const ptrdiff_t kx0 = (incx < 0) ? -(n - 1) * incx : 0;
+        ptrdiff_t ix = kx0;
+        for (ptrdiff_t i = 0; i < n; ++i) { xc[i] = x[ix]; ix += incx; }
+        ytrsv_core(uplo, trans, diag, n, a, lda, xc, 1);
+        ix = kx0;
+        for (ptrdiff_t i = 0; i < n; ++i) { x[ix] = xc[i]; ix += incx; }
+        blas_scratch_release(heap);
+        return;
     }
 
 #ifdef _OPENMP
@@ -432,83 +430,50 @@ void ytrsv_serial(
         /* General-stride fallback — hoist matrix column to ai[k] and
          * walk the strided vector with a running index (Class-B fix). */
         const ptrdiff_t kx = (incx < 0) ? -(n - 1) * incx : 0;
-        if (TRANS == 'N') {
-            if (UPLO == 'L') {
-                ptrdiff_t ix = kx;
-                for (ptrdiff_t i = 0; i < n; ++i) {
-                    const TC *ai = &A_(0, i);
-                    if (x[ix] != ZERO) {
-                        if (nounit) x[ix] /= ai[i];
-                        const TC xi = x[ix];
-                        ptrdiff_t kk = ix + incx;
-                        for (ptrdiff_t k = i + 1; k < n; ++k) {
-                            x[kk] -= xi * ai[k];
-                            kk += incx;
-                        }
-                    }
-                    ix += incx;
+        /* Trans only: NoTrans strided calls were gathered at entry. */
+        const bool conj_a = (TRANS == 'C');
+        if (UPLO == 'L') {
+            /* Inner walks backward to match Fortran reference; same
+             * cache-direction reasoning as the incx=1 LT/LC path
+             * (Addendum 18 / Rule 21). */
+            ptrdiff_t ix = kx + (n - 1) * incx;
+            for (ptrdiff_t i = n - 1; i >= 0; --i) {
+                const TC *ai = &A_(0, i);
+                TC t = x[ix];
+                ptrdiff_t xk = kx + (n - 1) * incx;
+                for (ptrdiff_t k = n - 1; k > i; --k) {
+                    const TC aki = conj_a ? cconj(ai[k]) : ai[k];
+                    t -= aki * x[xk];
+                    xk -= incx;
                 }
-            } else {
-                ptrdiff_t ix = kx + (n - 1) * incx;
-                for (ptrdiff_t i = n - 1; i >= 0; --i) {
-                    const TC *ai = &A_(0, i);
-                    if (x[ix] != ZERO) {
-                        if (nounit) x[ix] /= ai[i];
-                        const TC xi = x[ix];
-                        ptrdiff_t kk = kx;
-                        for (ptrdiff_t k = 0; k < i; ++k) {
-                            x[kk] -= xi * ai[k];
-                            kk += incx;
-                        }
-                    }
-                    ix -= incx;
+                if (nounit) t /= (conj_a ? cconj(ai[i]) : ai[i]);
+                x[ix] = t;
+                ix -= incx;
+            }
+        } else if (conj_a) {
+            ptrdiff_t ix = kx;
+            for (ptrdiff_t i = 0; i < n; ++i) {
+                const TC *ai = &A_(0, i);
+                TC t = x[ix];
+                ptrdiff_t xk = kx;
+                for (ptrdiff_t k = 0; k < i; ++k) {
+                    t -= cconj(ai[k]) * x[xk];
+                    xk += incx;
                 }
+                if (nounit) t /= cconj(ai[i]);
+                x[ix] = t;
+                ix += incx;
             }
         } else {
-            const bool conj_a = (TRANS == 'C');
-            if (UPLO == 'L') {
-                /* Inner walks backward to match Fortran reference; same
-                 * cache-direction reasoning as the incx=1 LT/LC path
-                 * (Addendum 18 / Rule 21). */
-                ptrdiff_t ix = kx + (n - 1) * incx;
-                for (ptrdiff_t i = n - 1; i >= 0; --i) {
-                    const TC *ai = &A_(0, i);
-                    TC t = x[ix];
-                    ptrdiff_t xk = kx + (n - 1) * incx;
-                    for (ptrdiff_t k = n - 1; k > i; --k) {
-                        const TC aki = conj_a ? cconj(ai[k]) : ai[k];
-                        t -= aki * x[xk];
-                        xk -= incx;
-                    }
-                    if (nounit) t /= (conj_a ? cconj(ai[i]) : ai[i]);
-                    x[ix] = t;
-                    ix -= incx;
-                }
-            } else if (conj_a) {
-                ptrdiff_t ix = kx;
-                for (ptrdiff_t i = 0; i < n; ++i) {
-                    const TC *ai = &A_(0, i);
-                    TC t = x[ix];
-                    ptrdiff_t xk = kx;
-                    for (ptrdiff_t k = 0; k < i; ++k) {
-                        t -= cconj(ai[k]) * x[xk];
-                        xk += incx;
-                    }
-                    if (nounit) t /= cconj(ai[i]);
-                    x[ix] = t;
-                    ix += incx;
-                }
-            } else {
-                /* U-T non-conj: strided twin of the incx==1 x87 helper —
-                 * bit-identical forward single sum, tighter schedule. */
-                ptrdiff_t ix = kx;
-                for (ptrdiff_t i = 0; i < n; ++i) {
-                    const TC *ai = &A_(0, i);
-                    TC t = ytrsv_ut_solve_str(ai, &x[kx], &x[ix], i, incx);
-                    if (nounit) t /= ai[i];
-                    x[ix] = t;
-                    ix += incx;
-                }
+            /* U-T non-conj: strided twin of the incx==1 x87 helper —
+             * bit-identical forward single sum, tighter schedule. */
+            ptrdiff_t ix = kx;
+            for (ptrdiff_t i = 0; i < n; ++i) {
+                const TC *ai = &A_(0, i);
+                TC t = ytrsv_ut_solve_str(ai, &x[kx], &x[ix], i, incx);
+                if (nounit) t /= ai[i];
+                x[ix] = t;
+                ix += incx;
             }
         }
     }

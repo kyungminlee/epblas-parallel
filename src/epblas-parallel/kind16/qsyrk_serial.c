@@ -296,40 +296,38 @@ void qsyrk_serial(
     const size_t ap_al = (ap_bytes + 63) & ~(size_t)63;
     const size_t need  = ap_al + ((bp_bytes + 63) & ~(size_t)63);
     g_pack = blas_pack_arena_reserve(g_pack, &g_pack_cap, need);
-    if (g_pack) {
-        TR *Ap = g_pack;
-        TR *Bp = (TR *)(void *)((char *)g_pack + ap_al);
-        for (ptrdiff_t js = 0; js < n; js += NC) {
-            const ptrdiff_t jb = (n - js < NC) ? (n - js) : NC;
+    TR *Ap = g_pack;
+    TR *Bp = (TR *)(void *)((char *)g_pack + ap_al);
+    for (ptrdiff_t js = 0; js < n; js += NC) {
+        const ptrdiff_t jb = (n - js < NC) ? (n - js) : NC;
 
-            /* UPLO clip of the [0, N] row range for this js-band:
-             *   UPPER: only rows up to js+jb contribute.
-             *   LOWER: only rows from js onwards. */
-            ptrdiff_t m_lo_eff = (UPLO == 'L') ? js : 0;
-            ptrdiff_t m_hi_eff = (UPLO == 'U' && n > js + jb) ? (js + jb) : n;
-            if (m_lo_eff & (MR - 1)) m_lo_eff &= ~(MR - 1);
+        /* UPLO clip of the [0, N] row range for this js-band:
+         *   UPPER: only rows up to js+jb contribute.
+         *   LOWER: only rows from js onwards. */
+        ptrdiff_t m_lo_eff = (UPLO == 'L') ? js : 0;
+        ptrdiff_t m_hi_eff = (UPLO == 'U' && n > js + jb) ? (js + jb) : n;
+        if (m_lo_eff & (MR - 1)) m_lo_eff &= ~(MR - 1);
 
-            for (ptrdiff_t ls = 0; ls < k; ls += KC) {
-                const ptrdiff_t pb = (k - ls < KC) ? (k - ls) : KC;
+        for (ptrdiff_t ls = 0; ls < k; ls += KC) {
+            const ptrdiff_t pb = (k - ls < KC) ? (k - ls) : KC;
 
-                /* Pack Bp = the same A in OCOPY shape (A doubles as B). NoTrans
-                 * only — the Transpose path is handled above, unpacked. */
-                qtri_tcopy(pb, jb, &a[(size_t)ls * lda + js], lda, Bp);
+            /* Pack Bp = the same A in OCOPY shape (A doubles as B). NoTrans
+             * only — the Transpose path is handled above, unpacked. */
+            qtri_tcopy(pb, jb, &a[(size_t)ls * lda + js], lda, Bp);
 
-                for (ptrdiff_t is = m_lo_eff; is < m_hi_eff; is += MC) {
-                    const ptrdiff_t min_i = (m_hi_eff - is < MC) ? (m_hi_eff - is) : MC;
+            for (ptrdiff_t is = m_lo_eff; is < m_hi_eff; is += MC) {
+                const ptrdiff_t min_i = (m_hi_eff - is < MC) ? (m_hi_eff - is) : MC;
 
-                    qtri_tcopy(pb, min_i, &a[(size_t)ls * lda + is], lda, Ap);
+                qtri_tcopy(pb, min_i, &a[(size_t)ls * lda + is], lda, Ap);
 
-                    if (UPLO == 'U')
-                        qsyrk_kernel_u(min_i, jb, pb, alpha, Ap, Bp,
-                                       &c[(size_t)js * ldc + is], ldc,
-                                       (ptrdiff_t)(is - js));
-                    else
-                        qsyrk_kernel_l(min_i, jb, pb, alpha, Ap, Bp,
-                                       &c[(size_t)js * ldc + is], ldc,
-                                       (ptrdiff_t)(is - js));
-                }
+                if (UPLO == 'U')
+                    qsyrk_kernel_u(min_i, jb, pb, alpha, Ap, Bp,
+                                   &c[(size_t)js * ldc + is], ldc,
+                                   (ptrdiff_t)(is - js));
+                else
+                    qsyrk_kernel_l(min_i, jb, pb, alpha, Ap, Bp,
+                                   &c[(size_t)js * ldc + is], ldc,
+                                   (ptrdiff_t)(is - js));
             }
         }
     }

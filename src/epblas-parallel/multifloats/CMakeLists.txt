@@ -131,8 +131,8 @@ epblas_kernel_routines(_routines ${_kernels})
 list(APPEND _routines mgemm wgemm mgemmtr wgemmtr mtrsm wtrsm mtrmm wtrmm msyrk wsyrk wherk msymm wsymm whemm msyr2k wsyr2k wher2k)
 set(EPBLAS_PARALLEL_OVERLAY_ROUTINES "${_routines}" PARENT_SCOPE)
 
-# Archive + alias + language standard (C++17 for std::aligned_alloc +
-# multifloats's header requirements) + [-O3 <flags>] + guarded -march,
+# Archive + alias + language standard (C++17 for multifloats's header
+# requirements) + [-O3 <flags>] + guarded -march,
 # via the shared helper (cmake/EpblasKindHelpers.cmake). mf_cpu.cpp is
 # the CPUID probe backing the runtime SIMD dispatch below.
 epblas_add_kind_archive(${LIB_PREFIX}blas_parallel

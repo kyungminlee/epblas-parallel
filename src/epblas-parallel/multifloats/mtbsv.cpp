@@ -14,8 +14,7 @@
  * stepping), so instead we linearize x into a contiguous scratch, run the
  * parity-winning contiguous core, and scatter back. The gather/scatter is 2N
  * copies against O(N*K) band work, so even for a thin band it is repaid by the
- * core no longer paying the strided-access penalty. The in-place strided code
- * is kept only as the (essentially unreachable) scratch-alloc-failure fallback.
+ * core no longer paying the strided-access penalty.
  */
 
 #include <cstddef>
@@ -24,6 +23,7 @@
 #include <multifloats.h>
 #include "mf_util.h"
 #include "mf_kernels.h"
+#include "../common/blas_alloc.h"
 #include "../common/epblas_facade.h"
 
 namespace mf = multifloats;
@@ -89,93 +89,6 @@ void mtbsv_contig(bool upper, std::ptrdiff_t trans_, bool nounit,
         }
     }
 }
-
-/* In-place strided solve — faithful OpenBLAS reference, used only when the
- * gather scratch cannot be allocated. */
-void mtbsv_strided(bool upper, std::ptrdiff_t trans_, bool nounit,
-                   std::ptrdiff_t n, std::ptrdiff_t k,
-                   const TR *a, std::ptrdiff_t lda, TR *x, std::ptrdiff_t incx)
-{
-    std::ptrdiff_t kx = (incx <= 0) ? -(n - 1) * incx : 0;
-
-    if (!trans_) {
-        if (upper) {
-            kx += (n - 1) * incx;
-            std::ptrdiff_t jx = kx;
-            for (std::ptrdiff_t j = n - 1; j >= 0; --j) {
-                kx -= incx;
-                if (x[jx] != 0.0) {
-                    std::ptrdiff_t ix = kx;
-                    const TR *col = &a[static_cast<std::size_t>(j) * lda];
-                    const std::ptrdiff_t off = k - j;
-                    if (nounit) x[jx] /= col[k];
-                    const TR temp = x[jx];
-                    const std::ptrdiff_t i_lo = (j > k) ? j - k : 0;
-                    for (std::ptrdiff_t i = j - 1; i >= i_lo; --i) {
-                        x[ix] -= temp * col[off + i];
-                        ix -= incx;
-                    }
-                }
-                jx -= incx;
-            }
-        } else {
-            std::ptrdiff_t jx = kx;
-            for (std::ptrdiff_t j = 0; j < n; ++j) {
-                kx += incx;
-                if (x[jx] != 0.0) {
-                    std::ptrdiff_t ix = kx;
-                    const TR *col = &a[static_cast<std::size_t>(j) * lda];
-                    const std::ptrdiff_t off = -j;
-                    if (nounit) x[jx] /= col[0];
-                    const TR temp = x[jx];
-                    const std::ptrdiff_t i_hi = (j + k < n - 1) ? j + k : n - 1;
-                    for (std::ptrdiff_t i = j + 1; i <= i_hi; ++i) {
-                        x[ix] -= temp * col[off + i];
-                        ix += incx;
-                    }
-                }
-                jx += incx;
-            }
-        }
-    } else {
-        if (upper) {
-            std::ptrdiff_t jx = kx;
-            for (std::ptrdiff_t j = 0; j < n; ++j) {
-                TR temp = x[jx];
-                std::ptrdiff_t ix = kx;
-                const TR *col = &a[static_cast<std::size_t>(j) * lda];
-                const std::ptrdiff_t off = k - j;
-                const std::ptrdiff_t i_lo = (j > k) ? j - k : 0;
-                for (std::ptrdiff_t i = i_lo; i < j; ++i) {
-                    temp -= col[off + i] * x[ix];
-                    ix += incx;
-                }
-                if (nounit) temp /= col[k];
-                x[jx] = temp;
-                jx += incx;
-                if (j >= k) kx += incx;
-            }
-        } else {
-            kx += (n - 1) * incx;
-            std::ptrdiff_t jx = kx;
-            for (std::ptrdiff_t j = n - 1; j >= 0; --j) {
-                TR temp = x[jx];
-                std::ptrdiff_t ix = kx;
-                const TR *col = &a[static_cast<std::size_t>(j) * lda];
-                const std::ptrdiff_t off = -j;
-                const std::ptrdiff_t i_hi = (j + k < n - 1) ? j + k : n - 1;
-                for (std::ptrdiff_t i = i_hi; i > j; --i) {
-                    temp -= col[off + i] * x[ix];
-                    ix -= incx;
-                }
-                if (nounit) temp /= col[0];
-                x[jx] = temp;
-                jx -= incx;
-                if (n - 1 - j >= k) kx -= incx;
-            }
-        }
-    }
-}
 }  // namespace
 
 static void mtbsv_core(
@@ -200,16 +113,11 @@ static void mtbsv_core(
     /* Strided x: linearize to a contiguous scratch in logical order, solve on
      * the parity-winning contiguous core, scatter back. */
     const std::ptrdiff_t base = (incx <= 0) ? -(n - 1) * incx : 0;
-    TR *xs = static_cast<TR *>(std::malloc(static_cast<std::size_t>(n) * sizeof(TR)));
-    if (xs) {
-        for (std::ptrdiff_t i = 0; i < n; ++i) xs[i] = x[base + i * incx];
-        mtbsv_contig(upper, trans_, nounit, n, k, a, lda, xs);
-        for (std::ptrdiff_t i = 0; i < n; ++i) x[base + i * incx] = xs[i];
-        std::free(xs);
-        return;
-    }
-
-    mtbsv_strided(upper, trans_, nounit, n, k, a, lda, x, incx);  /* alloc-failure fallback */
+    TR *xs = static_cast<TR *>(blas_scratch_acquire(static_cast<std::size_t>(n) * sizeof(TR)));
+    for (std::ptrdiff_t i = 0; i < n; ++i) xs[i] = x[base + i * incx];
+    mtbsv_contig(upper, trans_, nounit, n, k, a, lda, xs);
+    for (std::ptrdiff_t i = 0; i < n; ++i) x[base + i * incx] = xs[i];
+    blas_scratch_release(xs);
 }
 
 extern "C" {

@@ -1,8 +1,7 @@
 /*
  * xher2k_serial.c — kind16 complex (__complex128) Hermitian rank-2k update,
  * single-thread. The fused serial packed-GEMM driver plus the internal serial
- * entry `xher2k_serial`, called by xher2k_ as its OOM fallback / nesting
- * delegate.
+ * entry `xher2k_serial`, called by xher2k_ as its nesting delegate.
  *
  *   C := alpha·A·Bᴴ + conj(alpha)·B·Aᴴ + beta·C   (trans='N', A,B are N×K)
  *   C := alpha·Aᴴ·B + conj(alpha)·Bᴴ·A + beta·C   (trans='C', A,B are K×N)
@@ -101,56 +100,54 @@ void xher2k_serial(
     const size_t bp_al = (bp_bytes + 63) & ~(size_t)63;
     const size_t need  = 2 * ap_al + 2 * bp_al;
     g_pack = blas_pack_arena_reserve(g_pack, &g_pack_cap, need);
-    if (g_pack) {
-        TR *Ap_A = g_pack;
-        TR *Ap_B = (TR *)(void *)((char *)g_pack + ap_al);
-        TR *Bp_A = (TR *)(void *)((char *)g_pack + 2 * ap_al);
-        TR *Bp_B = (TR *)(void *)((char *)g_pack + 2 * ap_al + bp_al);
-        for (ptrdiff_t js = 0; js < n; js += NC) {
-            const ptrdiff_t jb = (n - js < NC) ? (n - js) : NC;
+    TR *Ap_A = g_pack;
+    TR *Ap_B = (TR *)(void *)((char *)g_pack + ap_al);
+    TR *Bp_A = (TR *)(void *)((char *)g_pack + 2 * ap_al);
+    TR *Bp_B = (TR *)(void *)((char *)g_pack + 2 * ap_al + bp_al);
+    for (ptrdiff_t js = 0; js < n; js += NC) {
+        const ptrdiff_t jb = (n - js < NC) ? (n - js) : NC;
 
-            /* UPLO clip of the [0, N] row range for this js-band. */
-            ptrdiff_t m_lo_eff = (UPLO == 'L') ? js : 0;
-            ptrdiff_t m_hi_eff = (UPLO == 'U' && n > js + jb) ? (js + jb) : n;
-            if (m_lo_eff & (MR - 1)) m_lo_eff &= ~(MR - 1);
+        /* UPLO clip of the [0, N] row range for this js-band. */
+        ptrdiff_t m_lo_eff = (UPLO == 'L') ? js : 0;
+        ptrdiff_t m_hi_eff = (UPLO == 'U' && n > js + jb) ? (js + jb) : n;
+        if (m_lo_eff & (MR - 1)) m_lo_eff &= ~(MR - 1);
 
-            for (ptrdiff_t ls = 0; ls < k; ls += KC) {
-                const ptrdiff_t pb = (k - ls < KC) ? (k - ls) : KC;
+        for (ptrdiff_t ls = 0; ls < k; ls += KC) {
+            const ptrdiff_t pb = (k - ls < KC) ? (k - ls) : KC;
+
+            if (TRANS == 'N') {
+                qblas_xgemm_tcopy(pb, jb, conj_b_pack, &a[((size_t)ls * lda + js) * 2], lda, Bp_A);
+                qblas_xgemm_tcopy(pb, jb, conj_b_pack, &b[((size_t)ls * ldb + js) * 2], ldb, Bp_B);
+            } else {
+                qblas_xgemm_ncopy(pb, jb, conj_b_pack, &a[((size_t)js * lda + ls) * 2], lda, Bp_A);
+                qblas_xgemm_ncopy(pb, jb, conj_b_pack, &b[((size_t)js * ldb + ls) * 2], ldb, Bp_B);
+            }
+
+            for (ptrdiff_t is = m_lo_eff; is < m_hi_eff; is += MC) {
+                const ptrdiff_t min_i = (m_hi_eff - is < MC) ? (m_hi_eff - is) : MC;
 
                 if (TRANS == 'N') {
-                    qblas_xgemm_tcopy(pb, jb, conj_b_pack, &a[((size_t)ls * lda + js) * 2], lda, Bp_A);
-                    qblas_xgemm_tcopy(pb, jb, conj_b_pack, &b[((size_t)ls * ldb + js) * 2], ldb, Bp_B);
+                    qblas_xgemm_tcopy(pb, min_i, conj_a_pack, &a[((size_t)ls * lda + is) * 2], lda, Ap_A);
+                    qblas_xgemm_tcopy(pb, min_i, conj_a_pack, &b[((size_t)ls * ldb + is) * 2], ldb, Ap_B);
                 } else {
-                    qblas_xgemm_ncopy(pb, jb, conj_b_pack, &a[((size_t)js * lda + ls) * 2], lda, Bp_A);
-                    qblas_xgemm_ncopy(pb, jb, conj_b_pack, &b[((size_t)js * ldb + ls) * 2], ldb, Bp_B);
+                    qblas_xgemm_ncopy(pb, min_i, conj_a_pack, &a[((size_t)is * lda + ls) * 2], lda, Ap_A);
+                    qblas_xgemm_ncopy(pb, min_i, conj_a_pack, &b[((size_t)is * ldb + ls) * 2], ldb, Ap_B);
                 }
 
-                for (ptrdiff_t is = m_lo_eff; is < m_hi_eff; is += MC) {
-                    const ptrdiff_t min_i = (m_hi_eff - is < MC) ? (m_hi_eff - is) : MC;
+                TR *cij = &c[((size_t)js * ldc + is) * 2];
+                const ptrdiff_t off = is - js;
 
-                    if (TRANS == 'N') {
-                        qblas_xgemm_tcopy(pb, min_i, conj_a_pack, &a[((size_t)ls * lda + is) * 2], lda, Ap_A);
-                        qblas_xgemm_tcopy(pb, min_i, conj_a_pack, &b[((size_t)ls * ldb + is) * 2], ldb, Ap_B);
-                    } else {
-                        qblas_xgemm_ncopy(pb, min_i, conj_a_pack, &a[((size_t)is * lda + ls) * 2], lda, Ap_A);
-                        qblas_xgemm_ncopy(pb, min_i, conj_a_pack, &b[((size_t)is * ldb + ls) * 2], ldb, Ap_B);
-                    }
+                /* Pass 1: alpha·A·Bᴴ + Hermitian diagonal merge. */
+                if (UPLO == 'U')
+                    qblas_xher2k_kernel_u(min_i, jb, pb, alphar, alphai, Ap_A, Bp_B, cij, ldc, off, 1);
+                else
+                    qblas_xher2k_kernel_l(min_i, jb, pb, alphar, alphai, Ap_A, Bp_B, cij, ldc, off, 1);
 
-                    TR *cij = &c[((size_t)js * ldc + is) * 2];
-                    const ptrdiff_t off = is - js;
-
-                    /* Pass 1: alpha·A·Bᴴ + Hermitian diagonal merge. */
-                    if (UPLO == 'U')
-                        qblas_xher2k_kernel_u(min_i, jb, pb, alphar, alphai, Ap_A, Bp_B, cij, ldc, off, 1);
-                    else
-                        qblas_xher2k_kernel_l(min_i, jb, pb, alphar, alphai, Ap_A, Bp_B, cij, ldc, off, 1);
-
-                    /* Pass 2: conj(alpha)·B·Aᴴ into the off-diagonal strips. */
-                    if (UPLO == 'U')
-                        qblas_xher2k_kernel_u(min_i, jb, pb, alphar, -alphai, Ap_B, Bp_A, cij, ldc, off, 0);
-                    else
-                        qblas_xher2k_kernel_l(min_i, jb, pb, alphar, -alphai, Ap_B, Bp_A, cij, ldc, off, 0);
-                }
+                /* Pass 2: conj(alpha)·B·Aᴴ into the off-diagonal strips. */
+                if (UPLO == 'U')
+                    qblas_xher2k_kernel_u(min_i, jb, pb, alphar, -alphai, Ap_B, Bp_A, cij, ldc, off, 0);
+                else
+                    qblas_xher2k_kernel_l(min_i, jb, pb, alphar, -alphai, Ap_B, Bp_A, cij, ldc, off, 0);
             }
         }
     }

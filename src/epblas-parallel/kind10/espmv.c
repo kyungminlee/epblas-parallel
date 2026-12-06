@@ -16,6 +16,7 @@
 #include <stddef.h>
 #include "../common/blas_char.h"
 #include <stdlib.h>
+#include "../common/blas_alloc.h"
 #include <ctype.h>
 #include "../common/epblas_facade.h"
 #ifdef _OPENMP
@@ -49,24 +50,6 @@ TR espmv_axpydot(ptrdiff_t cnt, TR t1,
         const TR a = ap[i];
         y[i] += t1 * a;
         t2   += a * x[i];
-    }
-    return t2;
-}
-
-/* Strided twin of espmv_axpydot: ap walked contiguously, x/y by stride.
- * Same noinline rationale, applied to the general-stride fallback. ix/iy
- * carry the running strided indices; bit-identical to the inline form. */
-__attribute__((noinline)) static
-TR espmv_axpydot_strided(ptrdiff_t cnt, TR t1, const TR *restrict ap,
-                        const TR *restrict x, ptrdiff_t incx, ptrdiff_t ix,
-                        TR *restrict y, ptrdiff_t incy, ptrdiff_t iy)
-{
-    TR t2 = 0.0L;
-    for (ptrdiff_t i = 0; i < cnt; ++i) {
-        const TR a = ap[i];
-        y[iy] += t1 * a;
-        t2    += a * x[ix];
-        ix += incx; iy += incy;
     }
     return t2;
 }
@@ -171,7 +154,7 @@ static void espmv_core(
     const TR zero = 0.0L, one = 1.0L;
     const char UPLO = blas_up(uplo);
 
-    if (n == 0 || (alpha == zero && beta == one)) return;
+    if (n <= 0 || (alpha == zero && beta == one)) return;
 
     const bool contiguous = (incx == 1 && incy == 1);
     /* Scale y := beta*y up front for the contiguous path and for the alpha==0
@@ -189,7 +172,6 @@ static void espmv_core(
     }
     if (alpha == zero) return;
 
-    ptrdiff_t kk = 0;
     if (contiguous) {
 #ifdef _OPENMP
         if ((size_t)n * (size_t)n > ESPMV_OMP_MIN
@@ -198,9 +180,8 @@ static void espmv_core(
             if (nthreads > ESPMV_MAX_CPUS) nthreads = ESPMV_MAX_CPUS;
             ptrdiff_t range[ESPMV_MAX_CPUS + 1];
             ptrdiff_t num_cpu = espmv_partition(UPLO == 'U', n, nthreads, range);
-            TR *buf = (num_cpu > 1)
-                ? (TR *)calloc((size_t)num_cpu * (size_t)n, sizeof(TR)) : NULL;
-            if (buf) {
+            if (num_cpu > 1) {
+                TR *buf = (TR *)blas_scratch_acquire_zeroed((size_t)num_cpu * (size_t)n, sizeof(TR));
                 #pragma omp parallel for schedule(static, 1) num_threads(num_cpu)
                 for (ptrdiff_t t = 0; t < num_cpu; ++t)
                 {
@@ -245,10 +226,9 @@ static void espmv_core(
                     }
                     for (ptrdiff_t k = 0; k < n; ++k) y[k] += alpha * target[k];
                 }
-                free(buf);
+                blas_scratch_release(buf);
                 return;
             }
-            free(buf);
         }
 #endif
         espmv_serial_core(UPLO, n, alpha, ap, x, y);
@@ -260,11 +240,10 @@ static void espmv_core(
          * y := beta*y scale is FOLDED into the gather (y not pre-scaled for the
          * strided path), avoiding a second strided pass over y. Same column-order
          * accumulation and same beta*y rounding as the direct strided walk, so
-         * bit-identical. Falls back to the direct strided helper if the scratch
-         * allocation fails. */
+         * bit-identical. */
         const ptrdiff_t kx = (incx < 0) ? -(n - 1) * incx : 0;
         const ptrdiff_t ky = (incy < 0) ? -(n - 1) * incy : 0;
-        /* Stack scratch for the common small-N case avoids malloc latency;
+        /* Stack scratch for the common small-N case avoids allocator latency;
          * spill to the heap for large N. */
         /* Exact fit: the gather writes xc[0..n-1] and yc[0..n-1] with
          * yc = stackbuf + n (max offset 2n-1), so the threshold and the
@@ -278,66 +257,30 @@ static void espmv_core(
         if (n <= ESPMV_STACK_N) {
             xc = stackbuf; yc = stackbuf + n;
         } else {
-            heap = (TR *)malloc((size_t)2 * n * sizeof(TR));
-            xc = heap; yc = heap ? heap + n : NULL;
+            heap = (TR *)blas_scratch_acquire((size_t)2 * n * sizeof(TR));
+            xc = heap; yc = heap + n;
         }
-        if (xc && yc) {
-            ptrdiff_t ix = kx, iy = ky;
-            if (beta == one) {
-                for (ptrdiff_t k = 0; k < n; ++k) {
-                    xc[k] = x[ix]; yc[k] = y[iy];
-                    ix += incx; iy += incy;
-                }
-            } else if (beta == zero) {
-                for (ptrdiff_t k = 0; k < n; ++k) {
-                    xc[k] = x[ix]; yc[k] = zero;
-                    ix += incx; iy += incy;
-                }
-            } else {
-                for (ptrdiff_t k = 0; k < n; ++k) {
-                    xc[k] = x[ix]; yc[k] = beta * y[iy];
-                    ix += incx; iy += incy;
-                }
+        ptrdiff_t ix = kx, iy = ky;
+        if (beta == one) {
+            for (ptrdiff_t k = 0; k < n; ++k) {
+                xc[k] = x[ix]; yc[k] = y[iy];
+                ix += incx; iy += incy;
             }
-            espmv_serial_core(UPLO, n, alpha, ap, xc, yc);
-            iy = ky;
-            for (ptrdiff_t k = 0; k < n; ++k) { y[iy] = yc[k]; iy += incy; }
-            free(heap);
-            return;
-        }
-        free(heap);
-        /* Fallback (alloc failed): the strided path skipped the beta pre-scale,
-         * so apply it now before the direct in-place strided RMW. */
-        if (beta != one) {
-            ptrdiff_t iy = ky;
-            if (beta == zero)
-                for (ptrdiff_t i = 0; i < n; ++i) { y[iy] = zero; iy += incy; }
-            else
-                for (ptrdiff_t i = 0; i < n; ++i) { y[iy] = beta * y[iy]; iy += incy; }
-        }
-        if (UPLO == 'U') {
-            ptrdiff_t jx = kx, jy = ky;
-            for (ptrdiff_t j = 0; j < n; ++j) {
-                const TR t1 = alpha * x[jx];
-                const TR t2 = espmv_axpydot_strided(
-                    j, t1, &ap[kk], x, incx, kx, y, incy, ky);
-                y[jy] += t1 * ap[kk + j] + alpha * t2;
-                jx += incx; jy += incy;
-                kk += j + 1;
+        } else if (beta == zero) {
+            for (ptrdiff_t k = 0; k < n; ++k) {
+                xc[k] = x[ix]; yc[k] = zero;
+                ix += incx; iy += incy;
             }
         } else {
-            ptrdiff_t jx = kx, jy = ky;
-            for (ptrdiff_t j = 0; j < n; ++j) {
-                const TR t1 = alpha * x[jx];
-                y[jy] += t1 * ap[kk];
-                const TR t2 = espmv_axpydot_strided(
-                    n - j - 1, t1, &ap[kk + 1],
-                    x, incx, jx + incx, y, incy, jy + incy);
-                y[jy] += alpha * t2;
-                jx += incx; jy += incy;
-                kk += n - j;
+            for (ptrdiff_t k = 0; k < n; ++k) {
+                xc[k] = x[ix]; yc[k] = beta * y[iy];
+                ix += incx; iy += incy;
             }
         }
+        espmv_serial_core(UPLO, n, alpha, ap, xc, yc);
+        iy = ky;
+        for (ptrdiff_t k = 0; k < n; ++k) { y[iy] = yc[k]; iy += incy; }
+        blas_scratch_release(heap);
     }
 }
 

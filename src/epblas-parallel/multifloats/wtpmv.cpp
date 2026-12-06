@@ -8,6 +8,7 @@
 #include "mf_pred.h"
 #include "mf_kernels.h"
 #include "mf_packed.h"
+#include "../common/blas_alloc.h"
 #ifdef _OPENMP
 #include <cstdlib>
 #include <cmath>
@@ -144,8 +145,7 @@ static bool wtpmv_omp_contig(bool upper, bool trans, bool conj, bool nounit,
                              std::ptrdiff_t n, const TC *ap, TC *x, std::ptrdiff_t nthreads)
 {
     if (trans) {
-        TC *y_buf = static_cast<TC *>(std::malloc((std::size_t)n * sizeof(TC)));
-        if (!y_buf) return false;
+        TC *y_buf = static_cast<TC *>(blas_scratch_acquire((std::size_t)n * sizeof(TC)));
         #pragma omp parallel num_threads(nthreads)
         {
             #pragma omp for schedule(static, 1)
@@ -163,7 +163,7 @@ static bool wtpmv_omp_contig(bool upper, bool trans, bool conj, bool nounit,
             #pragma omp for schedule(static)
             for (std::ptrdiff_t i = 0; i < n; ++i) x[i] = y_buf[i];
         }
-        std::free(y_buf);
+        blas_scratch_release(y_buf);
         return true;
     } else {
         using mf_pred::one_cdd;   /* shared DD constant — mf_pred.h */
@@ -172,8 +172,7 @@ static bool wtpmv_omp_contig(bool upper, bool trans, bool conj, bool nounit,
         std::ptrdiff_t ncpu = mf_omp::tri_area_bounds(n, nthreads, 3, 4, upper,
                                            WTPMV_MAX_CPUS, range);
         if (ncpu <= 1) return false;
-        TC *buf = static_cast<TC *>(std::calloc((std::size_t)ncpu * n, sizeof(TC)));
-        if (!buf) return false;
+        TC *buf = static_cast<TC *>(blas_scratch_acquire_zeroed((std::size_t)ncpu * n, sizeof(TC)));
         #pragma omp parallel for schedule(static, 1) num_threads(ncpu)
         for (std::ptrdiff_t t = 0; t < ncpu; ++t)
         {
@@ -206,7 +205,7 @@ static bool wtpmv_omp_contig(bool upper, bool trans, bool conj, bool nounit,
             for (std::ptrdiff_t k = from; k < to; ++k) target[k] = cadd(target[k], src[k]);
         }
         for (std::ptrdiff_t i = 0; i < n; ++i) x[i] = target[i];
-        std::free(buf);
+        blas_scratch_release(buf);
         return true;
     }
 }
@@ -226,13 +225,12 @@ __attribute__((noinline)) static bool wtpmv_omp(
         return wtpmv_omp_contig(upper, trans, conj, nounit, n, ap, x, nthreads);
 
     TC *xbase = (incx < 0) ? x - (std::ptrdiff_t)(n - 1) * incx : x;
-    TC *xbuf = static_cast<TC *>(std::malloc((std::size_t)n * sizeof(TC)));
-    if (!xbuf) return false;
+    TC *xbuf = static_cast<TC *>(blas_scratch_acquire((std::size_t)n * sizeof(TC)));
     for (std::ptrdiff_t i = 0; i < n; ++i) xbuf[i] = xbase[(std::ptrdiff_t)i * incx];
     bool ok = wtpmv_omp_contig(upper, trans, conj, nounit, n, ap, xbuf, nthreads);
     if (ok)
         for (std::ptrdiff_t i = 0; i < n; ++i) xbase[(std::ptrdiff_t)i * incx] = xbuf[i];
-    std::free(xbuf);
+    blas_scratch_release(xbuf);
     return ok;
 }
 #endif

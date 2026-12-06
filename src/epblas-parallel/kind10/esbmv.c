@@ -27,7 +27,7 @@
  * disjoint output-row range [lo,hi) and writes y[lo,hi) directly while reading x
  * globally. This replaces the old OpenBLAS dsbmv_thread port (per-thread
  * size-n private slots + a band-aware reduction fold whose O(n*nthreads) serial
- * cost floored the speedup) -- the only serial cost is now one malloc(n) for the
+ * cost floored the speedup) -- the only serial cost is now one n-element scratch allocation for the
  * strided-x gather, so speedup climbs toward nthreads.
  *
  * The serial reference is defined FIRST so its hot-loop placement is unperturbed
@@ -42,6 +42,7 @@
 #include "../common/epblas_facade.h"
 #ifdef _OPENMP
 #include <stdlib.h>
+#include "../common/blas_alloc.h"
 #include <omp.h>
 #include "../common/blas_omp.h"
 #endif
@@ -53,7 +54,7 @@ typedef long double TR;
 
 /* Thread-entry threshold = the measured break-even where forking beats our own
  * serial gather. The register-resident serial gather is fast, so threading only
- * pays once N amortizes the parallel region's fork/join (+ the strided-x malloc).
+ * pays once N amortizes the parallel region's fork/join (+ the strided-x scratch allocation).
  * esbmv does the full 2K+1 band per row (vs etbmv's triangular K+1), so its
  * break-even is lower than etbmv's. Only upper/lower exist (no trans/diag) and
  * share the gather body, so a single threshold suffices. Calibrated at K=16;
@@ -234,8 +235,7 @@ __attribute__((noinline)) static ptrdiff_t esbmv_omp(
     const TR *xptr = x;
     TR *xbuf = NULL;
     if (incx != 1) {
-        xbuf = (TR *)malloc((size_t)n * sizeof(TR));
-        if (!xbuf) return 0;
+        xbuf = (TR *)blas_scratch_acquire((size_t)n * sizeof(TR));
         for (ptrdiff_t i = 0; i < n; ++i) xbuf[i] = x[i * incx];
         xptr = xbuf;
     }
@@ -248,7 +248,7 @@ __attribute__((noinline)) static ptrdiff_t esbmv_omp(
         sbmv_rowgather(upper, n, k, lo, hi, a, lda, xptr, alpha, y, incy);
     }
 
-    free(xbuf);
+    blas_scratch_release(xbuf);
     return 1;
 }
 #endif /* _OPENMP */

@@ -88,9 +88,8 @@ static void esyrk_core(
     if (nnk < 64L * 64L * 64L) nthreads = 1;
 
     /* Shared Bp + one private Ap slot per thread, carved BEFORE the region
-     * from a persistent grow-only thread-local arena on the calling thread; a
-     * thread that skipped the loop on a failed in-region alloc would deadlock
-     * the others at the Bp barrier. Only the small Ap_arr pointer array stays
+     * from a persistent grow-only thread-local arena on the calling thread, so
+     * the whole team shares one Bp. Only the small Ap_arr pointer array stays
      * per-call. See blas_pack_arena.h for why it outlives the call. */
     static __thread TR *g_pack = NULL;
     static __thread size_t g_pack_cap = 0;
@@ -99,78 +98,75 @@ static void esyrk_core(
     const size_t need  = bp_al + (size_t)nthreads * ap_al;
     g_pack = blas_pack_arena_reserve(g_pack, &g_pack_cap, need);
     TR *Bp = g_pack;
-    TR **Ap_arr = g_pack ? calloc((size_t)nthreads, sizeof(TR *)) : NULL;
-    ptrdiff_t alloc_ok = (g_pack && Ap_arr);
-    for (ptrdiff_t t = 0; alloc_ok && t < nthreads; ++t)
+    TR **Ap_arr = (TR **)blas_scratch_acquire_zeroed((size_t)nthreads, sizeof(TR *));
+    for (ptrdiff_t t = 0; t < nthreads; ++t)
         Ap_arr[t] = (TR *)(void *)((char *)g_pack + bp_al + (size_t)t * ap_al);
-    if (alloc_ok) {
 #ifdef _OPENMP
-        #pragma omp parallel num_threads(nthreads)
+    #pragma omp parallel num_threads(nthreads)
 #endif
-        {
+    {
 #ifdef _OPENMP
-            const ptrdiff_t tid = blas_omp_thread_num();
-            const ptrdiff_t nth = blas_omp_num_threads();
+        const ptrdiff_t tid = blas_omp_thread_num();
+        const ptrdiff_t nth = blas_omp_num_threads();
 #else
-            const ptrdiff_t tid = 0, nth = 1;
+        const ptrdiff_t tid = 0, nth = 1;
 #endif
-            TR *Ap = Ap_arr[tid];
+        TR *Ap = Ap_arr[tid];
 
-            /* M-axis (= N output rows) partition into per-thread chunks, sized
-             * by triangular AREA so each thread carries equal work (an equal-
-             * row split caps the speedup at ~16/7 — the fat-end thread hogs
-             * 7/16 of a triangular output). */
-            ptrdiff_t m_lo, m_hi;
-            etri_row_bounds(UPLO, n, nth, tid, MR, &m_lo, &m_hi);
+        /* M-axis (= N output rows) partition into per-thread chunks, sized
+         * by triangular AREA so each thread carries equal work (an equal-
+         * row split caps the speedup at ~16/7 — the fat-end thread hogs
+         * 7/16 of a triangular output). */
+        ptrdiff_t m_lo, m_hi;
+        etri_row_bounds(UPLO, n, nth, tid, MR, &m_lo, &m_hi);
 
-            for (ptrdiff_t js = 0; js < n; js += NC) {
-                const ptrdiff_t jb = (n - js < NC) ? (n - js) : NC;
+        for (ptrdiff_t js = 0; js < n; js += NC) {
+            const ptrdiff_t jb = (n - js < NC) ? (n - js) : NC;
 
-                /* UPLO clip of this thread's [m_lo, m_hi] for this js-band. */
-                ptrdiff_t m_lo_eff = (UPLO == 'L' && m_lo < js) ? js : m_lo;
-                ptrdiff_t m_hi_eff = (UPLO == 'U' && m_hi > js + jb) ? (js + jb) : m_hi;
-                if (m_lo_eff & (MR - 1)) m_lo_eff &= ~(MR - 1);
-                if (m_lo_eff < m_lo) m_lo_eff = m_lo;
+            /* UPLO clip of this thread's [m_lo, m_hi] for this js-band. */
+            ptrdiff_t m_lo_eff = (UPLO == 'L' && m_lo < js) ? js : m_lo;
+            ptrdiff_t m_hi_eff = (UPLO == 'U' && m_hi > js + jb) ? (js + jb) : m_hi;
+            if (m_lo_eff & (MR - 1)) m_lo_eff &= ~(MR - 1);
+            if (m_lo_eff < m_lo) m_lo_eff = m_lo;
 
-                for (ptrdiff_t ls = 0; ls < k; ls += KC) {
-                    const ptrdiff_t pb = (k - ls < KC) ? (k - ls) : KC;
+            for (ptrdiff_t ls = 0; ls < k; ls += KC) {
+                const ptrdiff_t pb = (k - ls < KC) ? (k - ls) : KC;
 
-                    /* Pack the shared Bp = the same A in OCOPY shape. */
+                /* Pack the shared Bp = the same A in OCOPY shape. */
 #ifdef _OPENMP
-                    #pragma omp barrier
-                    #pragma omp single
+                #pragma omp barrier
+                #pragma omp single
 #endif
-                    {
-                        if (TRANS == 'N')
-                            etri_tcopy(pb, jb, &a[(size_t)ls * lda + js], lda, Bp);
-                        else
-                            etri_ncopy(pb, jb, &a[(size_t)js * lda + ls], lda, Bp);
-                    }
-                    /* implicit barrier at end of `single` → Bp safe to read */
+                {
+                    if (TRANS == 'N')
+                        etri_tcopy(pb, jb, &a[(size_t)ls * lda + js], lda, Bp);
+                    else
+                        etri_ncopy(pb, jb, &a[(size_t)js * lda + ls], lda, Bp);
+                }
+                /* implicit barrier at end of `single` → Bp safe to read */
 
-                    for (ptrdiff_t is = m_lo_eff; is < m_hi_eff; is += MC) {
-                        const ptrdiff_t min_i = (m_hi_eff - is < MC) ? (m_hi_eff - is) : MC;
+                for (ptrdiff_t is = m_lo_eff; is < m_hi_eff; is += MC) {
+                    const ptrdiff_t min_i = (m_hi_eff - is < MC) ? (m_hi_eff - is) : MC;
 
-                        if (TRANS == 'N')
-                            etri_tcopy(pb, min_i, &a[(size_t)ls * lda + is], lda, Ap);
-                        else
-                            etri_ncopy(pb, min_i, &a[(size_t)is * lda + ls], lda, Ap);
+                    if (TRANS == 'N')
+                        etri_tcopy(pb, min_i, &a[(size_t)ls * lda + is], lda, Ap);
+                    else
+                        etri_ncopy(pb, min_i, &a[(size_t)is * lda + ls], lda, Ap);
 
-                        if (UPLO == 'U')
-                            esyrk_kernel_u(min_i, jb, pb, alpha, Ap, Bp,
-                                           &c[(size_t)js * ldc + is], ldc,
-                                           (ptrdiff_t)(is - js));
-                        else
-                            esyrk_kernel_l(min_i, jb, pb, alpha, Ap, Bp,
-                                           &c[(size_t)js * ldc + is], ldc,
-                                           (ptrdiff_t)(is - js));
-                    }
+                    if (UPLO == 'U')
+                        esyrk_kernel_u(min_i, jb, pb, alpha, Ap, Bp,
+                                       &c[(size_t)js * ldc + is], ldc,
+                                       (ptrdiff_t)(is - js));
+                    else
+                        esyrk_kernel_l(min_i, jb, pb, alpha, Ap, Bp,
+                                       &c[(size_t)js * ldc + is], ldc,
+                                       (ptrdiff_t)(is - js));
                 }
             }
         }
     }
 
-    free(Ap_arr);
+    blas_scratch_release(Ap_arr);
 }
 
 EPBLAS_FACADE_SYRK(esyrk, TR, TR)

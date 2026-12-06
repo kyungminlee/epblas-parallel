@@ -6,8 +6,7 @@
  *                     the SYRK-specific math — the triangular β pre-pass and
  *                     the diagonal-aware writeback kernel — plus the public
  *                     by-value serial entry `qsyrk_serial`. Called directly
- *                     by qsyrk_ as its serial branch / OOM fallback / nesting
- *                     delegate.
+ *                     by qsyrk_ as its serial branch / nesting delegate.
  *
  *   qsyrk_parallel.c  The public Fortran entry `qsyrk_` — threading only.
  *                     Fans the same pieces across an OpenMP team (shared Bp

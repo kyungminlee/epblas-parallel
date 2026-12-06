@@ -168,32 +168,30 @@ void esymm_serial(
     const size_t ap_al = (ap_bytes + 63) & ~(size_t)63;
     const size_t need  = ap_al + ((bp_bytes + 63) & ~(size_t)63);
     g_pack = blas_pack_arena_reserve(g_pack, &g_pack_cap, need);
-    if (g_pack) {
-        TR *Ap = g_pack;
-        TR *Bp = (TR *)(void *)((char *)g_pack + ap_al);
-        for (ptrdiff_t jc = 0; jc < n; jc += NC) {
-            const ptrdiff_t jb = (n - jc < NC) ? (n - jc) : NC;
-            for (ptrdiff_t pc = 0; pc < k; pc += KC) {
-                const ptrdiff_t pb = (k - pc < KC) ? (k - pc) : KC;
-                /* Pack the K×N (jc-band) right operand. SIDE='L': regular B.
-                 * SIDE='R': the symmetric A goes in the B slot. */
+    TR *Ap = g_pack;
+    TR *Bp = (TR *)(void *)((char *)g_pack + ap_al);
+    for (ptrdiff_t jc = 0; jc < n; jc += NC) {
+        const ptrdiff_t jb = (n - jc < NC) ? (n - jc) : NC;
+        for (ptrdiff_t pc = 0; pc < k; pc += KC) {
+            const ptrdiff_t pb = (k - pc < KC) ? (k - pc) : KC;
+            /* Pack the K×N (jc-band) right operand. SIDE='L': regular B.
+             * SIDE='R': the symmetric A goes in the B slot. */
+            if (SIDE == 'L')
+                egemm_pack_B(b, ldb, pc, jc, pb, jb, 'N', Bp);
+            else
+                esymm_pack_b_sym(a, lda, pc, jc, pb, jb, UPLO, Bp);
+
+            for (ptrdiff_t ic = 0; ic < m; ic += MC) {
+                const ptrdiff_t ib = (m - ic < MC) ? (m - ic) : MC;
+                /* Pack the M×K (ic-block) left operand. SIDE='L': the
+                 * symmetric A. SIDE='R': regular B in the A slot. */
                 if (SIDE == 'L')
-                    egemm_pack_B(b, ldb, pc, jc, pb, jb, 'N', Bp);
+                    esymm_pack_a_sym(a, lda, ic, pc, ib, pb, UPLO, Ap);
                 else
-                    esymm_pack_b_sym(a, lda, pc, jc, pb, jb, UPLO, Bp);
+                    egemm_pack_A(b, ldb, ic, pc, ib, pb, 'N', Ap);
 
-                for (ptrdiff_t ic = 0; ic < m; ic += MC) {
-                    const ptrdiff_t ib = (m - ic < MC) ? (m - ic) : MC;
-                    /* Pack the M×K (ic-block) left operand. SIDE='L': the
-                     * symmetric A. SIDE='R': regular B in the A slot. */
-                    if (SIDE == 'L')
-                        esymm_pack_a_sym(a, lda, ic, pc, ib, pb, UPLO, Ap);
-                    else
-                        egemm_pack_A(b, ldb, ic, pc, ib, pb, 'N', Ap);
-
-                    egemm_macro_kernel(ib, jb, pb, alpha, Ap, Bp,
-                                       &c[(size_t)jc * ldc + ic], ldc);
-                }
+                egemm_macro_kernel(ib, jb, pb, alpha, Ap, Bp,
+                                   &c[(size_t)jc * ldc + ic], ldc);
             }
         }
     }

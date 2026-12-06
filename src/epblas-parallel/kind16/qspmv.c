@@ -13,6 +13,7 @@
 #include <omp.h>
 #include "../common/blas_omp.h"
 #endif
+#include "../common/blas_alloc.h"
 #include "../common/epblas_facade.h"
 
 typedef __float128 TR;
@@ -95,9 +96,8 @@ void qspmv_core(
             if (nthreads > QSPMV_MAX_CPUS) nthreads = QSPMV_MAX_CPUS;
             ptrdiff_t range[QSPMV_MAX_CPUS + 1];
             ptrdiff_t num_cpu = qspmv_partition(UPLO == 'U', n, nthreads, range);
-            TR *buf = (num_cpu > 1)
-                ? (TR *)calloc((size_t)num_cpu * (size_t)n, sizeof(TR)) : NULL;
-            if (buf) {
+            if (num_cpu > 1) {
+                TR *buf = (TR *)blas_scratch_acquire_zeroed((size_t)num_cpu * (size_t)n, sizeof(TR));
                 #pragma omp parallel for schedule(static, 1) num_threads(num_cpu)
                 for (ptrdiff_t t = 0; t < num_cpu; ++t)
                 {
@@ -150,10 +150,9 @@ void qspmv_core(
                     }
                     for (ptrdiff_t k = 0; k < n; ++k) y[k] += alpha * target[k];
                 }
-                free(buf);
+                blas_scratch_release(buf);
                 return;
             }
-            free(buf);
         }
 #endif
         if (UPLO == 'U') {

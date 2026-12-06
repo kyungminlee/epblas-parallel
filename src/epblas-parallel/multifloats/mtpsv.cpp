@@ -10,6 +10,7 @@
 #include "mf_pred.h"
 #include "mf_kernels.h"
 #include "mf_packed.h"
+#include "../common/blas_alloc.h"
 #ifdef _OPENMP
 #include <omp.h>
 #include "../common/blas_omp.h"
@@ -99,97 +100,20 @@ static void mtpsv_serial(char UPLO, char TRANS, bool nounit,
     /* Strided: gather x into contiguous scratch, run the stride-1 solve (which
      * beats the ob clone's indexed strided walk), scatter back. The loop-carried
      * dependence lives in the contiguous core; gather/scatter only re-lays-out x,
-     * bit-identical. Stack scratch for small N, heap past it; direct strided walk
-     * kept only as a heap-alloc-failure fallback. */
+     * bit-identical. Stack scratch for small N, heap past it. */
     {
         const std::ptrdiff_t sx = incx;
         const std::ptrdiff_t kx0 = (sx < 0) ? -(n - 1) * sx : 0;
         TR stackbuf[512];
         TR *heap = nullptr;
         TR *xc = (n <= 512) ? stackbuf
-                           : (heap = static_cast<TR *>(std::malloc((std::size_t)n * sizeof(TR))));
-        if (xc) {
-            std::ptrdiff_t ix = kx0;
-            for (std::ptrdiff_t k = 0; k < n; ++k) { xc[k] = x[ix]; ix += sx; }
-            mtpsv_serial_contig(UPLO, TRANS, nounit, n, ap, xc);
-            ix = kx0;
-            for (std::ptrdiff_t k = 0; k < n; ++k) { x[ix] = xc[k]; ix += sx; }
-            std::free(heap);
-            return;
-        }
-        std::free(heap);
-    }
-
-    {
-        std::ptrdiff_t kx = (incx < 0) ? -(n - 1) * incx : 0;
-        if (TRANS == 'N') {
-            if (UPLO == 'U') {
-                std::ptrdiff_t kk = (n * (n + 1)) / 2 - 1;
-                std::ptrdiff_t jx = kx + (n - 1) * incx;
-                for (std::ptrdiff_t j = n - 1; j >= 0; --j) {
-                    if (!eq0(x[jx])) {
-                        if (nounit) x[jx] = x[jx] / ap[kk];
-                        const TR tmp = x[jx];
-                        std::ptrdiff_t ix = jx;
-                        for (std::ptrdiff_t k = kk - 1; k >= kk - j; --k) {
-                            ix -= incx;
-                            x[ix] = x[ix] - tmp * ap[k];
-                        }
-                    }
-                    jx -= incx;
-                    kk -= j + 1;
-                }
-            } else {
-                std::ptrdiff_t kk = 0;
-                std::ptrdiff_t jx = kx;
-                for (std::ptrdiff_t j = 0; j < n; ++j) {
-                    if (!eq0(x[jx])) {
-                        if (nounit) x[jx] = x[jx] / ap[kk];
-                        const TR tmp = x[jx];
-                        std::ptrdiff_t ix = jx;
-                        for (std::ptrdiff_t k = kk + 1; k < kk + n - j; ++k) {
-                            ix += incx;
-                            x[ix] = x[ix] - tmp * ap[k];
-                        }
-                    }
-                    jx += incx;
-                    kk += n - j;
-                }
-            }
-        } else {
-            if (UPLO == 'U') {
-                std::ptrdiff_t kk = 0;
-                std::ptrdiff_t jx = kx;
-                for (std::ptrdiff_t j = 0; j < n; ++j) {
-                    TR tmp = x[jx];
-                    std::ptrdiff_t ix = kx;
-                    for (std::ptrdiff_t k = kk; k < kk + j; ++k) {
-                        tmp = tmp - ap[k] * x[ix];
-                        ix += incx;
-                    }
-                    if (nounit) tmp = tmp / ap[kk + j];
-                    x[jx] = tmp;
-                    jx += incx;
-                    kk += j + 1;
-                }
-            } else {
-                std::ptrdiff_t kk = (n * (n + 1)) / 2 - 1;
-                kx += (n - 1) * incx;
-                std::ptrdiff_t jx = kx;
-                for (std::ptrdiff_t j = n - 1; j >= 0; --j) {
-                    TR tmp = x[jx];
-                    std::ptrdiff_t ix = kx;
-                    for (std::ptrdiff_t k = kk; k > kk - (n - 1 - j); --k) {
-                        tmp = tmp - ap[k] * x[ix];
-                        ix -= incx;
-                    }
-                    if (nounit) tmp = tmp / ap[kk - (n - 1 - j)];
-                    x[jx] = tmp;
-                    jx -= incx;
-                    kk -= (n - j);
-                }
-            }
-        }
+                           : (heap = static_cast<TR *>(blas_scratch_acquire((std::size_t)n * sizeof(TR))));
+        std::ptrdiff_t ix = kx0;
+        for (std::ptrdiff_t k = 0; k < n; ++k) { xc[k] = x[ix]; ix += sx; }
+        mtpsv_serial_contig(UPLO, TRANS, nounit, n, ap, xc);
+        ix = kx0;
+        for (std::ptrdiff_t k = 0; k < n; ++k) { x[ix] = xc[k]; ix += sx; }
+        blas_scratch_release(heap);
     }
 }
 

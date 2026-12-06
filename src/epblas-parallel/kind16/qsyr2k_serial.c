@@ -274,50 +274,48 @@ void qsyr2k_serial(
     const size_t bp_al = (bp_bytes + 63) & ~(size_t)63;
     const size_t need  = 2 * ap_al + 2 * bp_al;
     g_pack = blas_pack_arena_reserve(g_pack, &g_pack_cap, need);
-    if (g_pack) {
-        TR *Ap_A = g_pack;
-        TR *Ap_B = (TR *)(void *)((char *)g_pack + ap_al);
-        TR *Bp_A = (TR *)(void *)((char *)g_pack + 2 * ap_al);
-        TR *Bp_B = (TR *)(void *)((char *)g_pack + 2 * ap_al + bp_al);
-        for (ptrdiff_t js = 0; js < n; js += NC) {
-            const ptrdiff_t jb = (n - js < NC) ? (n - js) : NC;
+    TR *Ap_A = g_pack;
+    TR *Ap_B = (TR *)(void *)((char *)g_pack + ap_al);
+    TR *Bp_A = (TR *)(void *)((char *)g_pack + 2 * ap_al);
+    TR *Bp_B = (TR *)(void *)((char *)g_pack + 2 * ap_al + bp_al);
+    for (ptrdiff_t js = 0; js < n; js += NC) {
+        const ptrdiff_t jb = (n - js < NC) ? (n - js) : NC;
 
-            /* UPLO clip of the [0, N] row range for this js-band:
-             *   UPPER: only rows up to js+jb contribute.
-             *   LOWER: only rows from js onwards. */
-            ptrdiff_t m_lo_eff = (UPLO == 'L') ? js : 0;
-            ptrdiff_t m_hi_eff = (UPLO == 'U' && n > js + jb) ? (js + jb) : n;
-            if (m_lo_eff & (MR - 1)) m_lo_eff &= ~(MR - 1);
+        /* UPLO clip of the [0, N] row range for this js-band:
+         *   UPPER: only rows up to js+jb contribute.
+         *   LOWER: only rows from js onwards. */
+        ptrdiff_t m_lo_eff = (UPLO == 'L') ? js : 0;
+        ptrdiff_t m_hi_eff = (UPLO == 'U' && n > js + jb) ? (js + jb) : n;
+        if (m_lo_eff & (MR - 1)) m_lo_eff &= ~(MR - 1);
 
-            for (ptrdiff_t ls = 0; ls < k; ls += KC) {
-                const ptrdiff_t pb = (k - ls < KC) ? (k - ls) : KC;
+        for (ptrdiff_t ls = 0; ls < k; ls += KC) {
+            const ptrdiff_t pb = (k - ls < KC) ? (k - ls) : KC;
 
-                /* Pack both B-side panels (A and B in OCOPY shape). NoTrans
-                 * only — the Transpose path is handled above, unpacked. */
-                qtri_tcopy(pb, jb, &a[(size_t)ls * lda + js], lda, Bp_A);
-                qtri_tcopy(pb, jb, &b[(size_t)ls * ldb + js], ldb, Bp_B);
+            /* Pack both B-side panels (A and B in OCOPY shape). NoTrans
+             * only — the Transpose path is handled above, unpacked. */
+            qtri_tcopy(pb, jb, &a[(size_t)ls * lda + js], lda, Bp_A);
+            qtri_tcopy(pb, jb, &b[(size_t)ls * ldb + js], ldb, Bp_B);
 
-                for (ptrdiff_t is = m_lo_eff; is < m_hi_eff; is += MC) {
-                    const ptrdiff_t min_i = (m_hi_eff - is < MC) ? (m_hi_eff - is) : MC;
+            for (ptrdiff_t is = m_lo_eff; is < m_hi_eff; is += MC) {
+                const ptrdiff_t min_i = (m_hi_eff - is < MC) ? (m_hi_eff - is) : MC;
 
-                    qtri_tcopy(pb, min_i, &a[(size_t)ls * lda + is], lda, Ap_A);
-                    qtri_tcopy(pb, min_i, &b[(size_t)ls * ldb + is], ldb, Ap_B);
+                qtri_tcopy(pb, min_i, &a[(size_t)ls * lda + is], lda, Ap_A);
+                qtri_tcopy(pb, min_i, &b[(size_t)ls * ldb + is], ldb, Ap_B);
 
-                    TR *cij = &c[(size_t)js * ldc + is];
-                    const ptrdiff_t off = (ptrdiff_t)(is - js);
+                TR *cij = &c[(size_t)js * ldc + is];
+                const ptrdiff_t off = (ptrdiff_t)(is - js);
 
-                    /* Pass 1: alpha·A·B^T + symmetric diagonal merge. */
-                    if (UPLO == 'U')
-                        qsyr2k_kernel_u(min_i, jb, pb, alpha, Ap_A, Bp_B, cij, ldc, off, 1);
-                    else
-                        qsyr2k_kernel_l(min_i, jb, pb, alpha, Ap_A, Bp_B, cij, ldc, off, 1);
+                /* Pass 1: alpha·A·B^T + symmetric diagonal merge. */
+                if (UPLO == 'U')
+                    qsyr2k_kernel_u(min_i, jb, pb, alpha, Ap_A, Bp_B, cij, ldc, off, 1);
+                else
+                    qsyr2k_kernel_l(min_i, jb, pb, alpha, Ap_A, Bp_B, cij, ldc, off, 1);
 
-                    /* Pass 2: alpha·B·A^T into the off-diagonal strips only. */
-                    if (UPLO == 'U')
-                        qsyr2k_kernel_u(min_i, jb, pb, alpha, Ap_B, Bp_A, cij, ldc, off, 0);
-                    else
-                        qsyr2k_kernel_l(min_i, jb, pb, alpha, Ap_B, Bp_A, cij, ldc, off, 0);
-                }
+                /* Pass 2: alpha·B·A^T into the off-diagonal strips only. */
+                if (UPLO == 'U')
+                    qsyr2k_kernel_u(min_i, jb, pb, alpha, Ap_B, Bp_A, cij, ldc, off, 0);
+                else
+                    qsyr2k_kernel_l(min_i, jb, pb, alpha, Ap_B, Bp_A, cij, ldc, off, 0);
             }
         }
     }

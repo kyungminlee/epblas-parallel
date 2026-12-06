@@ -1,8 +1,7 @@
 /*
  * xherk_serial.c — kind16 complex (__complex128) Hermitian rank-k update,
  * single-thread. The fused serial packed-GEMM driver plus the internal serial
- * entry `xherk_serial`, called by xherk_ as its OOM fallback / nesting
- * delegate.
+ * entry `xherk_serial`, called by xherk_ as its nesting delegate.
  *
  *   C := alpha·A·Aᴴ + beta·C   (trans='N', A is N×K)
  *   C := alpha·Aᴴ·A + beta·C   (trans='C', A is K×N)
@@ -97,42 +96,40 @@ void xherk_serial(
     const size_t ap_al = (ap_bytes + 63) & ~(size_t)63;
     const size_t need  = ap_al + ((bp_bytes + 63) & ~(size_t)63);
     g_pack = blas_pack_arena_reserve(g_pack, &g_pack_cap, need);
-    if (g_pack) {
-        TR *Ap = g_pack;
-        TR *Bp = (TR *)(void *)((char *)g_pack + ap_al);
-        for (ptrdiff_t js = 0; js < n; js += NC) {
-            const ptrdiff_t jb = (n - js < NC) ? (n - js) : NC;
+    TR *Ap = g_pack;
+    TR *Bp = (TR *)(void *)((char *)g_pack + ap_al);
+    for (ptrdiff_t js = 0; js < n; js += NC) {
+        const ptrdiff_t jb = (n - js < NC) ? (n - js) : NC;
 
-            /* UPLO clip of the [0, N] row range for this js-band. */
-            ptrdiff_t m_lo_eff = (UPLO == 'L') ? js : 0;
-            ptrdiff_t m_hi_eff = (UPLO == 'U' && n > js + jb) ? (js + jb) : n;
-            if (m_lo_eff & (MR - 1)) m_lo_eff &= ~(MR - 1);
+        /* UPLO clip of the [0, N] row range for this js-band. */
+        ptrdiff_t m_lo_eff = (UPLO == 'L') ? js : 0;
+        ptrdiff_t m_hi_eff = (UPLO == 'U' && n > js + jb) ? (js + jb) : n;
+        if (m_lo_eff & (MR - 1)) m_lo_eff &= ~(MR - 1);
 
-            for (ptrdiff_t ls = 0; ls < k; ls += KC) {
-                const ptrdiff_t pb = (k - ls < KC) ? (k - ls) : KC;
+        for (ptrdiff_t ls = 0; ls < k; ls += KC) {
+            const ptrdiff_t pb = (k - ls < KC) ? (k - ls) : KC;
+
+            if (TRANS == 'N')
+                qblas_xgemm_tcopy(pb, jb, conj_b_pack, &a[((size_t)ls * lda + js) * 2], lda, Bp);
+            else
+                qblas_xgemm_ncopy(pb, jb, conj_b_pack, &a[((size_t)js * lda + ls) * 2], lda, Bp);
+
+            for (ptrdiff_t is = m_lo_eff; is < m_hi_eff; is += MC) {
+                const ptrdiff_t min_i = (m_hi_eff - is < MC) ? (m_hi_eff - is) : MC;
 
                 if (TRANS == 'N')
-                    qblas_xgemm_tcopy(pb, jb, conj_b_pack, &a[((size_t)ls * lda + js) * 2], lda, Bp);
+                    qblas_xgemm_tcopy(pb, min_i, conj_a_pack, &a[((size_t)ls * lda + is) * 2], lda, Ap);
                 else
-                    qblas_xgemm_ncopy(pb, jb, conj_b_pack, &a[((size_t)js * lda + ls) * 2], lda, Bp);
+                    qblas_xgemm_ncopy(pb, min_i, conj_a_pack, &a[((size_t)is * lda + ls) * 2], lda, Ap);
 
-                for (ptrdiff_t is = m_lo_eff; is < m_hi_eff; is += MC) {
-                    const ptrdiff_t min_i = (m_hi_eff - is < MC) ? (m_hi_eff - is) : MC;
+                TR *cij = &c[((size_t)js * ldc + is) * 2];
+                const ptrdiff_t off = is - js;
 
-                    if (TRANS == 'N')
-                        qblas_xgemm_tcopy(pb, min_i, conj_a_pack, &a[((size_t)ls * lda + is) * 2], lda, Ap);
-                    else
-                        qblas_xgemm_ncopy(pb, min_i, conj_a_pack, &a[((size_t)is * lda + ls) * 2], lda, Ap);
-
-                    TR *cij = &c[((size_t)js * ldc + is) * 2];
-                    const ptrdiff_t off = is - js;
-
-                    /* Single pass: alpha·A·Aᴴ + single-add Hermitian merge. */
-                    if (UPLO == 'U')
-                        qblas_xherk_kernel_u(min_i, jb, pb, alphar, 0.0Q, Ap, Bp, cij, ldc, off);
-                    else
-                        qblas_xherk_kernel_l(min_i, jb, pb, alphar, 0.0Q, Ap, Bp, cij, ldc, off);
-                }
+                /* Single pass: alpha·A·Aᴴ + single-add Hermitian merge. */
+                if (UPLO == 'U')
+                    qblas_xherk_kernel_u(min_i, jb, pb, alphar, 0.0Q, Ap, Bp, cij, ldc, off);
+                else
+                    qblas_xherk_kernel_l(min_i, jb, pb, alphar, 0.0Q, Ap, Bp, cij, ldc, off);
             }
         }
     }

@@ -20,7 +20,7 @@
  * into a shared scratch buffer y, one barrier, then copies its own range back to
  * x. No per-thread buffer, no zero-fill, no O(n*nthreads) reduction (what
  * OpenBLAS tbmv_thread pays AND what an earlier private-slot port here paid) --
- * the only serial cost is one malloc(n), so speedup climbs toward nthreads
+ * the only serial cost is one n-element scratch allocation, so speedup climbs toward nthreads
  * instead of capping. The orchestration is a noinline helper so its bookkeeping
  * does not crowd the serial reference's x87 allocator.
  */
@@ -32,6 +32,7 @@
 #include "../common/epblas_facade.h"
 #ifdef _OPENMP
 #include <stdlib.h>
+#include "../common/blas_alloc.h"
 #include <omp.h>
 #include "../common/blas_omp.h"
 #endif
@@ -45,7 +46,7 @@ static inline TC cconj(TC z) { return ~z; }
 /* Thread-entry threshold = the measured break-even where par4 < par1 (forking
  * actually beats our own serial path). Both serial paths are register-resident
  * (NoTrans in-place gather, Trans/ConjTrans dot), so threading only pays once N
- * is large enough to amortize the threaded path's malloc(n) + copy-back +
+ * is large enough to amortize the threaded path's n-element scratch allocation + copy-back +
  * fork/join. Complex arithmetic is heavy enough per element that ALL three ops
  * (NoTrans/Trans/ConjTrans) share one break-even -- no per-op split like
  * etbmv's real case.
@@ -321,13 +322,11 @@ __attribute__((noinline)) static ptrdiff_t ytbmv_omp(
     const TC *xptr = x;
     TC *xbuf = NULL;
     if (incx != 1) {
-        xbuf = (TC *)malloc((size_t)n * sizeof(TC));
-        if (!xbuf) return 0;
+        xbuf = (TC *)blas_scratch_acquire((size_t)n * sizeof(TC));
         for (ptrdiff_t i = 0; i < n; ++i) xbuf[i] = x[i * incx];
         xptr = xbuf;
     }
-    TC *y = (TC *)malloc((size_t)n * sizeof(TC));
-    if (!y) { free(xbuf); return 0; }
+    TC *y = (TC *)blas_scratch_acquire((size_t)n * sizeof(TC));
 
     #pragma omp parallel num_threads(nthreads)
     {
@@ -340,7 +339,7 @@ __attribute__((noinline)) static ptrdiff_t ytbmv_omp(
         else           for (ptrdiff_t i = lo; i < hi; ++i) x[i * incx] = y[i];
     }
 
-    free(y); free(xbuf);
+    blas_scratch_release(y); blas_scratch_release(xbuf);
     return 1;
 }
 #endif /* _OPENMP */

@@ -12,6 +12,7 @@
 #include <omp.h>
 #include "../common/blas_omp.h"
 #endif
+#include "../common/blas_alloc.h"
 #include "../common/epblas_facade.h"
 
 typedef __complex128 TC;
@@ -25,8 +26,8 @@ static inline TC cconj(TC z) { return conjq(z); }
  * each OUTPUT row is an independent band dot, so the threaded path gives thread
  * t a disjoint row range, gathers into a shared scratch y (one barrier), then
  * copies its range back to x. Quad complex arithmetic is heavy under libquadmath
- * so the band dot amortizes the fork/malloc/barrier almost immediately, and all
- * three ops (NoTrans/Trans/ConjTrans) share one break-even far below fp80
+ * so the band dot amortizes the fork/scratch-allocation/barrier almost
+ * immediately, and all three ops (NoTrans/Trans/ConjTrans) share one break-even far below fp80
  * ytbmv's 320. Faithful port of kind10 ytbmv's threaded path; the serial Netlib
  * sweep stays unchanged. */
 #ifndef XTBMV_OMP_MIN
@@ -254,13 +255,11 @@ __attribute__((noinline)) static ptrdiff_t xtbmv_omp(
     const TC *xptr = x;
     TC *xbuf = NULL;
     if (incx != 1) {
-        xbuf = (TC *)malloc((size_t)n * sizeof(TC));
-        if (!xbuf) return 0;
+        xbuf = (TC *)blas_scratch_acquire((size_t)n * sizeof(TC));
         for (ptrdiff_t i = 0; i < n; ++i) xbuf[i] = x[i * incx];
         xptr = xbuf;
     }
-    TC *y = (TC *)malloc((size_t)n * sizeof(TC));
-    if (!y) { free(xbuf); return 0; }
+    TC *y = (TC *)blas_scratch_acquire((size_t)n * sizeof(TC));
 
     #pragma omp parallel num_threads(nthreads)
     {
@@ -273,7 +272,7 @@ __attribute__((noinline)) static ptrdiff_t xtbmv_omp(
         else           for (ptrdiff_t i = lo; i < hi; ++i) x[i * incx] = y[i];
     }
 
-    free(y); free(xbuf);
+    blas_scratch_release(y); blas_scratch_release(xbuf);
     return 1;
 }
 #endif /* _OPENMP */

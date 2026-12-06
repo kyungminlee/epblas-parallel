@@ -156,14 +156,8 @@ static void egemmtr_core(char uplo, char transa, char transb,
         const size_t need  = bp_al + ((ap_bytes + 63) & ~(size_t)63);
         g_pack = blas_pack_arena_reserve(g_pack, &g_pack_cap, need);
         TR *Bp = g_pack;
-        TR *Ap = g_pack ? (TR *)(void *)((char *)g_pack + bp_al) : NULL;
-        const bool have_buf = (Ap && Bp);
+        TR *Ap = (TR *)(void *)((char *)g_pack + bp_al);
 
-        /* EVERY team thread reaches this worksharing `omp for` (the alloc check
-         * must NOT gate it). A thread whose tiny buffers failed to allocate
-         * still owns its static-1 share of jc panels, so it computes them with
-         * the buffer-free scalar path below — disjoint columns, still correct,
-         * no double-compute. */
 #ifdef _OPENMP
         /* dynamic,1: the per-column triangular work ramp (UPPER grows with jc,
          * LOWER shrinks) leaves a ~1.5x load imbalance under static,1 when the NC
@@ -175,12 +169,6 @@ static void egemmtr_core(char uplo, char transa, char transb,
 #endif
         for (ptrdiff_t jc = 0; jc < n; jc += NC) {
             const ptrdiff_t jb = blas_imin(NC, n - jc);
-
-            if (!have_buf) {
-                egemmtr_scalar_fallback_cols(jc, jc + jb, n, k, UPLO, ta, tb,
-                                             alpha, a, lda, b, ldb, c, ldc);
-                continue;
-            }
 
             for (ptrdiff_t pc = 0; pc < k; pc += KC) {
                 const ptrdiff_t pb = blas_imin(KC, k - pc);

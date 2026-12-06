@@ -6,7 +6,7 @@
  *   xherk_serial.c    The pure single-thread Hermitian rank-k update (no
  *                     OpenMP). Owns the fused serial packed-GEMM driver plus the
  *                     internal serial entry `xherk_serial`. Called directly by
- *                     xherk_ as its OOM fallback / nesting delegate.
+ *                     xherk_ as its nesting delegate.
  *
  *   xherk_parallel.c  The public Fortran entries (`xherk_` LP64 + `xherk_64_`
  *                     ILP64) — threading only. Fans the same pieces across an

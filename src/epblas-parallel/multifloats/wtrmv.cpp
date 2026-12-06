@@ -8,6 +8,7 @@
 #include "mf_util.h"
 #include "mf_pred.h"
 #include "mf_kernels.h"
+#include "../common/blas_alloc.h"
 #ifdef _OPENMP
 #include <cmath>
 #include <omp.h>
@@ -117,15 +118,13 @@ static void wtrmv_kernel_N(bool upper, bool nounit, std::ptrdiff_t n,
  *   - Trans/ConjTrans: each x[j] is an independent contiguous-column dot
  *     (conjugated when conj; disjoint writes → no reduction).
  *   - NoTrans: per-thread accumulator + column AXPY, reduced at the end.
- * DD addition reorders vs serial → within fuzz tol; serial stays bit-exact.
- * Returns true on success, false if a scratch alloc failed. */
-static bool wtrmv_omp_contig(bool upper, bool trans, bool conj, bool nounit,
+ * DD addition reorders vs serial → within fuzz tol; serial stays bit-exact. */
+static void wtrmv_omp_contig(bool upper, bool trans, bool conj, bool nounit,
                              std::ptrdiff_t n, const TC *a, std::size_t lda,
                              TC *x, std::ptrdiff_t nthreads)
 {
     if (trans) {
-        TC *y_buf = static_cast<TC *>(std::malloc((std::size_t)n * sizeof(TC)));
-        if (!y_buf) return false;
+        TC *y_buf = static_cast<TC *>(blas_scratch_acquire((std::size_t)n * sizeof(TC)));
         #pragma omp parallel num_threads(nthreads)
         {
             #pragma omp for schedule(static, 1)
@@ -140,16 +139,14 @@ static bool wtrmv_omp_contig(bool upper, bool trans, bool conj, bool nounit,
             #pragma omp for schedule(static)
             for (std::ptrdiff_t i = 0; i < n; ++i) x[i] = y_buf[i];
         }
-        std::free(y_buf);
-        return true;
+        blas_scratch_release(y_buf);
     } else {
         /* NoTrans: OpenBLAS contiguous row-block scheme. Each thread reads only
          * its matrix column block (good cache locality vs cyclic) and merges its
          * bounded spill rows — beats the full per-thread accumulator + O(nthreads·n)
          * reduction at large n. */
         std::ptrdiff_t *range = static_cast<std::ptrdiff_t *>(
-            std::malloc((std::size_t)(nthreads + 1) * sizeof(std::ptrdiff_t)));
-        if (!range) return false;
+            blas_scratch_acquire((std::size_t)(nthreads + 1) * sizeof(std::ptrdiff_t)));
         /* Same equal-area split as mspmv (proof in the simd-audit log): UPPER
          * column work grows with the index ⇒ heavy_high=upper. The forward
          * ascending slices are read REVERSED for upper so the thin top slice
@@ -157,12 +154,11 @@ static bool wtrmv_omp_contig(bool upper, bool trans, bool conj, bool nounit,
         std::ptrdiff_t ncpu = mf_omp::tri_area_bounds(n, nthreads, 7, 16, upper,
                                            WTRMV_MAX_CPUS, range);
         TC *buf_all = static_cast<TC *>(
-            std::calloc((std::size_t)ncpu * (std::size_t)n, sizeof(TC)));
-        if (!buf_all) { std::free(range); return false; }
+            blas_scratch_acquire_zeroed((std::size_t)ncpu * (std::size_t)n, sizeof(TC)));
         #pragma omp parallel for schedule(static, 1) num_threads(ncpu)
         for (std::ptrdiff_t tid = 0; tid < ncpu; ++tid)
         {
-            TC *y = &buf_all[(std::size_t)tid * n];  /* calloc-zeroed */
+            TC *y = &buf_all[(std::size_t)tid * n];  /* acquired zeroed */
             std::ptrdiff_t m_from, m_to;
             if (upper) { m_from = range[ncpu - tid - 1]; m_to = range[ncpu - tid]; }
             else       { m_from = range[tid];            m_to = range[tid + 1]; }
@@ -186,8 +182,7 @@ static bool wtrmv_omp_contig(bool upper, bool trans, bool conj, bool nounit,
             }
         }
         for (std::ptrdiff_t i = 0; i < n; ++i) x[i] = buf_all[i];
-        std::free(buf_all); std::free(range);
-        return true;
+        blas_scratch_release(buf_all); blas_scratch_release(range);
     }
 }
 
@@ -202,18 +197,18 @@ __attribute__((noinline)) static bool wtrmv_omp(
     std::ptrdiff_t nthreads = blas_omp_max_threads();
     if (nthreads > WTRMV_MAX_CPUS) nthreads = WTRMV_MAX_CPUS;
 
-    if (incx == 1)
-        return wtrmv_omp_contig(upper, trans, conj, nounit, n, a, lda, x, nthreads);
+    if (incx == 1) {
+        wtrmv_omp_contig(upper, trans, conj, nounit, n, a, lda, x, nthreads);
+        return true;
+    }
 
     TC *xbase = (incx < 0) ? x - (std::ptrdiff_t)(n - 1) * incx : x;
-    TC *xbuf = static_cast<TC *>(std::malloc((std::size_t)n * sizeof(TC)));
-    if (!xbuf) return false;
+    TC *xbuf = static_cast<TC *>(blas_scratch_acquire((std::size_t)n * sizeof(TC)));
     for (std::ptrdiff_t i = 0; i < n; ++i) xbuf[i] = xbase[(std::ptrdiff_t)i * incx];
-    bool ok = wtrmv_omp_contig(upper, trans, conj, nounit, n, a, lda, xbuf, nthreads);
-    if (ok)
-        for (std::ptrdiff_t i = 0; i < n; ++i) xbase[(std::ptrdiff_t)i * incx] = xbuf[i];
-    std::free(xbuf);
-    return ok;
+    wtrmv_omp_contig(upper, trans, conj, nounit, n, a, lda, xbuf, nthreads);
+    for (std::ptrdiff_t i = 0; i < n; ++i) xbase[(std::ptrdiff_t)i * incx] = xbuf[i];
+    blas_scratch_release(xbuf);
+    return true;
 }
 #endif
 
@@ -284,61 +279,14 @@ static void wtrmv_core(
     }
 
     /* Strided: gather x to contiguous scratch, run the SIMD contiguous core,
-     * scatter back. The in-place strided walk is the alloc-fail fallback. */
+     * scatter back. */
     {
         const std::ptrdiff_t base = (incx < 0) ? -(std::ptrdiff_t)(n - 1) * incx : 0;
-        TC *xs = static_cast<TC *>(std::malloc((std::size_t)n * sizeof(TC)));
-        if (xs) {
-            for (std::ptrdiff_t i = 0; i < n; ++i) xs[i] = x[base + (std::ptrdiff_t)i * incx];
-            wtrmv_serial_contig(UPLO == 'U', TRANS != 'N', TRANS == 'C', nounit, n, a, lda, xs);
-            for (std::ptrdiff_t i = 0; i < n; ++i) x[base + (std::ptrdiff_t)i * incx] = xs[i];
-            std::free(xs);
-            return;
-        }
-    }
-
-    {
-        std::ptrdiff_t kx = (incx < 0) ? -(n - 1) * incx : 0;
-        if (TRANS == 'N') {
-            if (UPLO == 'L') {
-                for (std::ptrdiff_t j = n - 1; j >= 0; --j) {
-                    const TC temp = x[kx + j * incx];
-                    if (!ceq0(temp))
-                        for (std::ptrdiff_t i = j + 1; i < n; ++i) x[kx + i * incx] = cadd(x[kx + i * incx], cmul(temp, A_(i, j)));
-                    if (nounit) x[kx + j * incx] = cmul(x[kx + j * incx], A_(j, j));
-                }
-            } else {
-                for (std::ptrdiff_t j = 0; j < n; ++j) {
-                    const TC temp = x[kx + j * incx];
-                    if (!ceq0(temp))
-                        for (std::ptrdiff_t i = 0; i < j; ++i) x[kx + i * incx] = cadd(x[kx + i * incx], cmul(temp, A_(i, j)));
-                    if (nounit) x[kx + j * incx] = cmul(x[kx + j * incx], A_(j, j));
-                }
-            }
-        } else {
-            const bool conj_a = (TRANS == 'C');
-            if (UPLO == 'L') {
-                for (std::ptrdiff_t j = 0; j < n; ++j) {
-                    TC temp = x[kx + j * incx];
-                    if (nounit) temp = cmul(temp, conj_a ? cconj(A_(j, j)) : A_(j, j));
-                    for (std::ptrdiff_t i = j + 1; i < n; ++i) {
-                        const TC aij = conj_a ? cconj(A_(i, j)) : A_(i, j);
-                        temp = cadd(temp, cmul(aij, x[kx + i * incx]));
-                    }
-                    x[kx + j * incx] = temp;
-                }
-            } else {
-                for (std::ptrdiff_t j = n - 1; j >= 0; --j) {
-                    TC temp = x[kx + j * incx];
-                    if (nounit) temp = cmul(temp, conj_a ? cconj(A_(j, j)) : A_(j, j));
-                    for (std::ptrdiff_t i = 0; i < j; ++i) {
-                        const TC aij = conj_a ? cconj(A_(i, j)) : A_(i, j);
-                        temp = cadd(temp, cmul(aij, x[kx + i * incx]));
-                    }
-                    x[kx + j * incx] = temp;
-                }
-            }
-        }
+        TC *xs = static_cast<TC *>(blas_scratch_acquire((std::size_t)n * sizeof(TC)));
+        for (std::ptrdiff_t i = 0; i < n; ++i) xs[i] = x[base + (std::ptrdiff_t)i * incx];
+        wtrmv_serial_contig(UPLO == 'U', TRANS != 'N', TRANS == 'C', nounit, n, a, lda, xs);
+        for (std::ptrdiff_t i = 0; i < n; ++i) x[base + (std::ptrdiff_t)i * incx] = xs[i];
+        blas_scratch_release(xs);
     }
 }
 

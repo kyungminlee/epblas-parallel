@@ -15,6 +15,7 @@
 #include <math.h>
 #include "../common/blas_omp.h"
 #endif
+#include "../common/blas_alloc.h"
 #include "../common/epblas_facade.h"
 
 #define XHEMV_OMP_MIN 128
@@ -101,9 +102,8 @@ void xhemv_core(
             ptrdiff_t nt = (nthreads > XHEMV_MAX_CPUS) ? XHEMV_MAX_CPUS : nthreads;
             ptrdiff_t range[XHEMV_MAX_CPUS + 1];
             ptrdiff_t num_cpu = xhemv_partition(UPLO == 'U', n, nt, range);
-            TC *buf = (num_cpu > 1)
-                ? (TC *)calloc((size_t)num_cpu * (size_t)n, sizeof(TC)) : NULL;
-            if (buf) {
+            if (num_cpu > 1) {
+                TC *buf = (TC *)blas_scratch_acquire_zeroed((size_t)num_cpu * (size_t)n, sizeof(TC));
                 #pragma omp parallel for schedule(static, 1) num_threads(num_cpu)
                 for (ptrdiff_t t = 0; t < num_cpu; ++t)
                 {
@@ -154,10 +154,9 @@ void xhemv_core(
                     }
                 }
                 for (ptrdiff_t k = 0; k < n; ++k) y[k] += alpha * target[k];
-                free(buf);
+                blas_scratch_release(buf);
                 return;
             }
-            free(buf);
         }
 #endif
         if (UPLO == 'L') {

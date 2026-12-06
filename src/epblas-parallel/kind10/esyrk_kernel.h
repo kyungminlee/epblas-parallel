@@ -6,7 +6,7 @@
  *                     the SYRK-specific math — the triangular β pre-pass and
  *                     the diagonal-aware writeback kernel — plus the public
  *                     Fortran-ABI serial entry `esyrk_serial`. Called directly
- *                     by esyrk_ as its serial branch / OOM fallback / nesting
+ *                     by esyrk_ as its serial branch / nesting
  *                     delegate.
  *
  *   esyrk_parallel.c  The public Fortran entry `esyrk_` — threading only.

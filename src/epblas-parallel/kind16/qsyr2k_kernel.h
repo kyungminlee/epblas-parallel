@@ -6,8 +6,7 @@
  *                      the SYR2K-specific diagonal-aware writeback kernel and
  *                      the fused serial driver, plus the public by-value
  *                      serial entry `qsyr2k_serial`. Called directly by
- *                      qsyr2k_ as its serial branch / OOM fallback / nesting
- *                      delegate.
+ *                      qsyr2k_ as its serial branch / nesting delegate.
  *
  *   qsyr2k_parallel.c  The public Fortran entry `qsyr2k_` — threading only.
  *                      Fans the same pieces across an OpenMP team (the two

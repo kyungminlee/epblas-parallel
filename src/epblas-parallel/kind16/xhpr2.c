@@ -12,6 +12,7 @@
 #include <omp.h>
 #include "../common/blas_omp.h"
 #endif
+#include "../common/blas_alloc.h"
 #include "../common/epblas_facade.h"
 
 #define XHPR2_OMP_MIN 64
@@ -138,21 +139,18 @@ void xhpr2_core(
             if (n <= XHPR2_STACK_N) {
                 xc = stackbuf; yc = stackbuf + n;
             } else {
-                heap = (TC *)malloc((size_t)2 * n * sizeof(TC));
-                xc = heap; yc = heap ? heap + n : NULL;
+                heap = (TC *)blas_scratch_acquire((size_t)2 * n * sizeof(TC));
+                xc = heap; yc = heap + n;
             }
-            if (xc && yc) {
-                ptrdiff_t ix = (incx < 0) ? -(n - 1) * incx : 0;
-                ptrdiff_t iy = (incy < 0) ? -(n - 1) * incy : 0;
-                for (ptrdiff_t k = 0; k < n; ++k) {
-                    xc[k] = x[ix]; yc[k] = y[iy];
-                    ix += incx; iy += incy;
-                }
-                xhpr2_contig(UPLO, n, alpha, xc, yc, ap);
-                free(heap);
-                return;
+            ptrdiff_t ix = (incx < 0) ? -(n - 1) * incx : 0;
+            ptrdiff_t iy = (incy < 0) ? -(n - 1) * incy : 0;
+            for (ptrdiff_t k = 0; k < n; ++k) {
+                xc[k] = x[ix]; yc[k] = y[iy];
+                ix += incx; iy += incy;
             }
-            free(heap);
+            xhpr2_contig(UPLO, n, alpha, xc, yc, ap);
+            blas_scratch_release(heap);
+            return;
         }
         ptrdiff_t kx = (incx < 0) ? -(n - 1) * incx : 0;
         ptrdiff_t ky = (incy < 0) ? -(n - 1) * incy : 0;

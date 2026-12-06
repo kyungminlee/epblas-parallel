@@ -6,6 +6,7 @@
 #include <stddef.h>
 #include <stdbool.h>
 #include <stdlib.h>
+#include "../common/blas_alloc.h"
 #include "../common/blas_char.h"
 #include <ctype.h>
 #ifdef _OPENMP
@@ -362,7 +363,7 @@ static void etpsv_core(
      * at N>=512 contiguous, vs ~1.00 strided today). Lower-NoTrans is the one
      * shape whose contiguous serial core runs at strided-walk speed (no
      * serial headroom), so it gathers only when the threaded path is in
-     * reach. malloc failure falls through to the direct strided walk. */
+     * reach. */
     if (incx != 1) {
         bool gather = (UPLO == 'U' || TRANS == 'T');
 #ifdef _OPENMP
@@ -375,17 +376,15 @@ static void etpsv_core(
             TR *heap = NULL;
             TR *xc = (n <= ETPSV_STACK_N)
                 ? stackbuf
-                : (heap = (TR *)malloc((size_t)n * sizeof(TR)));
-            if (xc) {
-                const ptrdiff_t kx0 = (incx < 0) ? -(n - 1) * incx : 0;
-                ptrdiff_t ix = kx0;
-                for (ptrdiff_t i = 0; i < n; ++i) { xc[i] = x[ix]; ix += incx; }
-                etpsv_core(uplo, trans, diag, n, ap, xc, 1);
-                ix = kx0;
-                for (ptrdiff_t i = 0; i < n; ++i) { x[ix] = xc[i]; ix += incx; }
-                free(heap);
-                return;
-            }
+                : (heap = (TR *)blas_scratch_acquire((size_t)n * sizeof(TR)));
+            const ptrdiff_t kx0 = (incx < 0) ? -(n - 1) * incx : 0;
+            ptrdiff_t ix = kx0;
+            for (ptrdiff_t i = 0; i < n; ++i) { xc[i] = x[ix]; ix += incx; }
+            etpsv_core(uplo, trans, diag, n, ap, xc, 1);
+            ix = kx0;
+            for (ptrdiff_t i = 0; i < n; ++i) { x[ix] = xc[i]; ix += incx; }
+            blas_scratch_release(heap);
+            return;
         }
     }
 
