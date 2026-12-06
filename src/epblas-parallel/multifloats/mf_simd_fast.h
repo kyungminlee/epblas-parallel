@@ -35,8 +35,9 @@
 
 /* Compile every primitive below with AVX2+FMA enabled even when the library's
  * baseline -march is pre-Haswell (portable release). These are only ever
- * inlined into MF_SIMD_TARGET (target("avx2,fma")) routine functions, entered
- * behind mf_have_avx2_fma(); a Sandybridge CPU never reaches them. */
+ * inlined into routine functions compiled under the same
+ * `#pragma GCC target("avx2,fma")`, entered behind mf_have_avx2_fma(); a
+ * Sandybridge CPU never reaches them. */
 #pragma GCC push_options
 #pragma GCC target("avx2,fma")
 

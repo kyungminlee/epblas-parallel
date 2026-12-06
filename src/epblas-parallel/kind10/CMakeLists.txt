@@ -138,8 +138,8 @@ set(_split_sources
 # test/CMakeLists.txt reads that list to know what to rename when it builds the
 # `${prefix}blas_migrated` A/B archive.
 # Strip the .c suffix from each kernel filename; the split routines
-# (egemm, etrsm, ygemm) are appended by hand (their file basenames don't
-# match the routine name — see above).
+# (the `_parallel`/`_serial` pairs in _split_sources) are appended by hand
+# (their file basenames don't match the routine name — see above).
 epblas_kernel_routines(_routines ${_kernels})
 list(APPEND _routines egemm etrsm ygemm ytrsm ytrmm ysyrk yherk ysyr2k yher2k ysymm yhemm ygemmtr egemmtr etrmm esyrk esyr2k esymm)
 set(EPBLAS_PARALLEL_OVERLAY_ROUTINES "${_routines}" PARENT_SCOPE)
@@ -226,7 +226,5 @@ endif()
 # the gfortran driver, which does.
 target_link_libraries(${LIB_PREFIX}blas_parallel PUBLIC m)
 
-# Symbols this archive REFERS to (and the future composite resolves):
-# the migrated archive renamed via objcopy in step 0b. We don't link
-# anything here — the static archive can carry unresolved externals;
-# they're satisfied at executable link time by the composite.
+# Nothing else is linked here — a static archive can carry unresolved
+# externals; they are satisfied at executable link time.

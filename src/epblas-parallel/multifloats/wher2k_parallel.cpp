@@ -58,7 +58,6 @@ static void wher2k_core(
     const TR beta  = *beta_;
     const char UPLO = up(&uplo);
     const char TRANS = up(&trans);
-    (void)lda; (void)ldb;
 
     if (n == 0) return;
 

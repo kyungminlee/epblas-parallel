@@ -1,7 +1,7 @@
 # Hand-written parallel BLAS overlay — multi-target driver.
 #
 # For each target in EPBLAS_PARALLEL_BUILT_TARGETS (set by the top-level
-# CMakeLists after find_package'ing the eplinalg per-target packages),
+# CMakeLists from the per-target source dirs that exist),
 # this file sets LIB_PREFIX and add_subdirectory's the matching
 # per-target subdir, which produces a STATIC archive
 # `${LIB_PREFIX}blas_parallel`.

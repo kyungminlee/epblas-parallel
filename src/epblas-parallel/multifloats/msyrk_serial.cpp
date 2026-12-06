@@ -27,7 +27,7 @@
 #include "msyrk_kernel.h"
 #include "mf_util.h"
 #include "mf_pred.h"
-#include "mf_dispatch.h"   /* MF_SIMD_TARGET + mf_have_avx2_fma() runtime gate */
+#include "mf_dispatch.h"   /* mf_have_avx2_fma() runtime gate */
 #include "mgemm_kernel.h"
 #include <cstddef>
 #include <cstdlib>

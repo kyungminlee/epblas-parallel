@@ -92,7 +92,7 @@ static void qsyr2k_core(
     ptrdiff_t nthreads = 1;
 #endif
 
-    /* SYR2K does ~ N^2 · K flops; tiny-cutoff sized to match qgemm. */
+    /* SYR2K does ~ N^2 · K flops; tiny cutoff: below 64^3 stay serial. */
     long nnk = (long)n * (long)n * (long)k;
     if (nnk < 64L * 64L * 64L) nthreads = 1;
 

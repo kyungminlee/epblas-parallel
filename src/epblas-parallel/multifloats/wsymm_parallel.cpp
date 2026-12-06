@@ -54,7 +54,6 @@ static void wsymm_core(
     const TC alpha = *alpha_, beta = *beta_;
     const char SIDE = up(&side);
     const char UPLO = up(&uplo);
-    (void)lda; (void)ldb;
 
     if (m == 0 || n == 0) return;
 

@@ -1,8 +1,9 @@
 /* blas_pack_arena.h — the persistent grow-only thread-local pack arena.
  *
  * Every blocked L3 kernel needs Ap/Bp pack scratch sized from the current
- * call's blocking. All of them get it the same way, and the reason is worth
- * stating once rather than in each of them.
+ * call's blocking. Most of them get it the same way (the kind16 gemm/symm/hemm
+ * kernels still allocate per call), and the reason is worth stating once rather
+ * than in each of them.
  *
  * A per-call aligned_alloc+free of these 256KB-2MB buffers is NOT free: both
  * exceed glibc's mmap threshold, and freeing them raises the arena's *trim*
@@ -12,8 +13,8 @@
  * (perf: 1.9M faults over 20k calls) vs ~0 for the openblas reference, which
  * allocates UNBOUNDED (larger) buffers whose bigger trim threshold keeps the
  * arena resident — a ~3% wall gap at N<=128 that is pure page-fault kernel
- * time, not compute. Keeping one grow-only buffer per thread (never freed;
- * released at thread exit) sidesteps the heuristic entirely and matches what a
+ * time, not compute. Keeping one grow-only buffer per thread (never freed, not
+ * even at thread exit) sidesteps the heuristic entirely and matches what a
  * real HPC library's per-thread memory pool does.
  *
  * The arena storage stays at the call site as a `static __thread` pair, not

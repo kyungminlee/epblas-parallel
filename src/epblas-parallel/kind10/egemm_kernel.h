@@ -35,8 +35,7 @@ typedef long double egemm_TR;
 
 
 
-/* Cache-block sizes (env-overridable EBLAS_MC/KC/NC) with OpenBLAS-style
- * adaptive MC when K fits one panel. */
+/* Cache-block sizes with OpenBLAS-style adaptive MC when K fits one panel. */
 void egemm_choose_blocks(ptrdiff_t k, ptrdiff_t *MC, ptrdiff_t *KC, ptrdiff_t *NC);
 
 /* C := beta*C pre-pass over the full M×N tile (handles K==0 / alpha==0). */

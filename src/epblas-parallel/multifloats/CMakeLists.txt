@@ -191,9 +191,9 @@ endif()
 # instructions that do not exist before Haswell. Rather than a compile-time gate
 # that couples the whole binary's portability to -march, dispatch at RUNTIME:
 #
-#  * every SIMD function carries __attribute__((target("avx2,fma")))
-#    (MF_SIMD_TARGET) and the intrinsic headers wrap their bodies in
-#    `#pragma GCC target("avx2,fma")`, so the AVX2/FMA code compiles even when
+#  * the SIMD functions and the bodies of the intrinsic headers are bracketed
+#    by `#pragma GCC push_options` / `#pragma GCC target("avx2,fma")` /
+#    `#pragma GCC pop_options`, so the AVX2/FMA code compiles even when
 #    the library's baseline -march is a pre-Haswell ISA — the rest of every TU
 #    stays baseline;
 #  * the SIMD path is entered only behind mf_have_avx2_fma() (mf_cpu.cpp), a

@@ -23,9 +23,10 @@
  *                       a team, MC capped to the team size, with the shared
  *                       Bp packed cooperatively.
  *
- * Everything here is internal to the overlay. `mgemm_serial` keeps the exact
- * Fortran-ABI signature of mgemm_ so callers already inside a parallel region
- * swap the symbol name only. Leaf names are mgemm_-prefixed so they keep
+ * Everything here is internal to the overlay. `mgemm_serial` takes its trans
+ * chars and dimensions by value (ptrdiff_t) and alpha/beta by pointer; it is
+ * not a Fortran entry, and callers already inside a parallel region call it
+ * directly. Leaf names are mgemm_-prefixed so they keep
  * external linkage without colliding with the other routines' packers/kernels
  * in the same archive.
  */

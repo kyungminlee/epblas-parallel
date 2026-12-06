@@ -56,7 +56,6 @@ static void wsyr2k_core(
     const char UPLO = up(&uplo);
     char TRANS = up(&trans);
     if (TRANS == 'C') TRANS = 'T';
-    (void)lda; (void)ldb;
 
     if (n == 0) return;
 

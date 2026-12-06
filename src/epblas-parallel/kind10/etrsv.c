@@ -44,6 +44,7 @@
 #include <omp.h>
 #endif
 #include "../common/epblas_facade.h"
+#include "egemv_core.h"
 
 typedef long double TR;
 
@@ -356,15 +357,6 @@ void etrsv_serial(
  *     each thread's slice.
  *   - Two `#pragma omp barrier`s per step.
  */
-
-extern void egemv_core(
-    char trans,
-    ptrdiff_t m, ptrdiff_t n,
-    const TR *alpha,
-    const TR *a, ptrdiff_t lda,
-    const TR *x, ptrdiff_t incx,
-    const TR *beta,
-    TR *y, ptrdiff_t incy);
 
 void etrsv_blocked(
     const char *uplo, const char *trans, const char *diag,

@@ -13,7 +13,8 @@
  * Threading: one outer `omp parallel`. The two right operands (Bp_A = A in
  * B-shape, Bp_B = B in B-shape) are packed once per (js, ls) band under
  * `omp single` and shared; each thread owns a CONTIGUOUS slice of the M axis
- * (the N output rows, m_chunk = ceil(N/nth) rounded to MR) and runs the
+ * (the N output rows), sized by triangular area with boundaries floored to MR
+ * (qtri_row_bounds), and runs the
  * MC-blocked is loop within it, packing its own Ap_A/Ap_B and doing the two
  * kernel passes. The per-band UPLO clip trims each thread's row range, but
  * every thread still executes every js/ls iteration so the `single`/`barrier`

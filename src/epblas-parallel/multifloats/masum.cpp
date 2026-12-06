@@ -12,7 +12,7 @@
 #include "mf_omp.h"
 #endif
 #include "../common/epblas_facade.h"
-#include "mf_dispatch.h"   /* MF_SIMD_TARGET + mf_have_avx2_fma() runtime gate */
+#include "mf_dispatch.h"   /* mf_have_avx2_fma() runtime gate */
 
 namespace mf = multifloats;
 using TR = mf::float64x2;

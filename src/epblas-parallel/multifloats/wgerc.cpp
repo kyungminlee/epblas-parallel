@@ -7,7 +7,7 @@
 #include <multifloats.h>
 #include "mf_kernels.h"
 #include "mf_pred.h"
-#include "mf_dispatch.h"   /* MF_SIMD_TARGET + mf_have_avx2_fma() runtime gate */
+#include "mf_dispatch.h"   /* mf_have_avx2_fma() runtime gate */
 #ifdef MBLAS_SIMD_DD
 #include "mf_simd_fast.h"
 #include "mf_simd_exact.h"

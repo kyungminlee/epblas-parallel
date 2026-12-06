@@ -1,13 +1,11 @@
 /* epblas_facade.h — per-shape macros that emit the two Fortran-ABI facades
  * (`name_` LP64 + `name_64_` ILP64) around one shared `ptrdiff_t` core.
  *
- * Design: see workspace/task/01-ilp64-interface-20260621/01-plan.md §2.
- *
  * The facade is the ONLY place the Fortran by-ref ABI is unwrapped:
  *   - integers/sizes/indices  -> deref'd to `ptrdiff_t` BY VALUE
  *   - flag chars              -> deref'd to `char` BY VALUE; hidden `*_len` omitted
  *   - alpha/beta (T or R)     -> the incoming `const T*`/`const R*` is FORWARDED
- *                                (>=16 B; by-value would spill a wide core — doc 02c)
+ *                                (>=16 B; by-value would spill a wide core)
  *   - array data + outputs    -> pointers forwarded unchanged
  *   - returns (T/R/index)     -> by value (i*amax casts ptrdiff_t -> int/int64_t)
  *

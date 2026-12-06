@@ -9,8 +9,9 @@
  *
  * Threading: one outer `omp parallel`. The right operand (Bp) is packed once
  * per (js, ls) band under `omp single` and shared; each thread owns a
- * CONTIGUOUS slice of the M axis (the N output rows, m_chunk = ceil(N/nth)
- * rounded to MR) and runs the MC-blocked is loop within it. The per-band UPLO
+ * CONTIGUOUS slice of the M axis (the N output rows), sized by triangular area
+ * with boundaries floored to MR (etri_row_bounds), and runs the MC-blocked is
+ * loop within it. The per-band UPLO
  * clip (m_lo_eff / m_hi_eff) further trims each thread's row range, but every
  * thread still executes every js/ls iteration so the `omp single`/`omp
  * barrier` pair stays collective. Partitioning the M axis into per-thread
@@ -82,7 +83,7 @@ static void esyrk_core(
     ptrdiff_t nthreads = 1;
 #endif
 
-    /* SYRK does ~ N^2 · K / 2 flops; tiny-cutoff sized to match egemm. */
+    /* SYRK does ~ N^2 · K / 2 flops; tiny cutoff: below 64^3 stay serial. */
     long nnk = (long)n * (long)n * (long)k;
     if (nnk < 64L * 64L * 64L) nthreads = 1;
 

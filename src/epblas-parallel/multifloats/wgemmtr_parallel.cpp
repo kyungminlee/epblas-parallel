@@ -54,7 +54,6 @@ static void wgemmtr_core(
     const bool upper = (up(&uplo) == 'U');
     const char ta = up(&transa);
     const char tb = up(&transb);
-    (void)lda; (void)ldb;
 
     if (n <= 0) return;
 

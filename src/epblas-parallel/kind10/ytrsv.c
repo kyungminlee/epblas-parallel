@@ -37,6 +37,7 @@
 #include <omp.h>
 #endif
 #include "../common/epblas_facade.h"
+#include "ygemv_core.h"
 
 typedef _Complex long double TC;
 static const TC ZERO = 0.0L + 0.0Li;
@@ -520,15 +521,6 @@ void ytrsv_serial(
  * sum_i conj(A(i,j)) * x(i)). One `#pragma omp parallel` wraps the
  * entire diagonal walk; two `#pragma omp barrier`s per step.
  */
-
-extern void ygemv_core(
-    char trans,
-    ptrdiff_t m, ptrdiff_t n,
-    const TC *alpha,
-    const TC *a, ptrdiff_t lda,
-    const TC *x, ptrdiff_t incx,
-    const TC *beta,
-    TC *y, ptrdiff_t incy);
 
 void ytrsv_blocked(
     const char *uplo, const char *trans, const char *diag,

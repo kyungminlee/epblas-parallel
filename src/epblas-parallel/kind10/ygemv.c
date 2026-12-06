@@ -23,6 +23,7 @@
 #include <omp.h>
 #endif
 #include "../common/epblas_facade.h"
+#include "ygemv_core.h"
 
 /* RECALIBRATED 2026-06-07 (was 64): stale libgomp-era break-even; iomp5 hot-team
  * reuse lets this dense complex fp80 matvec thread from N=32 (matching its sibling

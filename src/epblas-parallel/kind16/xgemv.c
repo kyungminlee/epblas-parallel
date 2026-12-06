@@ -23,6 +23,7 @@
 #include "../common/blas_omp.h"
 #endif
 #include "../common/epblas_facade.h"
+#include "xgemv_core.h"
 
 #define XGEMV_OMP_MIN 64
 

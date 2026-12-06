@@ -26,9 +26,6 @@
 
 typedef __float128 qsymm_TR;
 
-/* Normalize a Fortran uplo/side char to its uppercase code. */
-char qsymm_uplo(const char *p);
-
 /* ── SYMM-aware packers (real) ───────────────────────────────────────
  *
  * Pack a block of the symmetric operand `a` (col-major, leading dim lda,

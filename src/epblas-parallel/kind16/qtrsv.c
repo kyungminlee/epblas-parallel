@@ -30,6 +30,7 @@
 #include <omp.h>
 #endif
 #include "../common/epblas_facade.h"
+#include "qgemv_core.h"
 
 typedef __float128 TR;
 
@@ -195,15 +196,6 @@ void qtrsv_serial(
  * qgemv across its long axis and call qgemv_core on their slice. Two barriers
  * per step. Inner GEMV routes through qgemv_core (its own fork gated off by
  * omp_in_parallel()) to avoid nested OMP. */
-
-extern void qgemv_core(
-    char trans,
-    ptrdiff_t m, ptrdiff_t n,
-    const TR *alpha,
-    const TR *a, ptrdiff_t lda,
-    const TR *x, ptrdiff_t incx,
-    const TR *beta,
-    TR *y, ptrdiff_t incy);
 
 void qtrsv_blocked(
     const char *uplo, const char *trans, const char *diag,

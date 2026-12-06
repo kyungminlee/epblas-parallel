@@ -3,8 +3,9 @@
  * single-thread core. Owns ALL the numerics shared by the serial and
  * parallel entries: the trans decode, the block-size policy, the scalar
  * and AVX2-SIMD packers and micro-kernels (declared in mgemm_kernel.h),
- * plus the public `mgemm_serial` Fortran entry. No OpenMP anywhere on this
- * call path — safe to invoke from inside another routine's parallel region.
+ * plus the by-value `mgemm_serial` core (not a Fortran entry). No OpenMP
+ * anywhere on this call path — safe to invoke from inside another routine's
+ * parallel region.
  *
  * The math is bitwise-identical to the previous single mgemm.cpp: the
  * parallel entry (mgemm_parallel.cpp) drives these exact leaves over an
@@ -21,7 +22,7 @@
 #include "../common/blas_char.h"
 #include <cstdlib>
 #include <cctype>
-#include "mf_dispatch.h"   /* MF_SIMD_TARGET + mf_have_avx2_fma() runtime gate */
+#include "mf_dispatch.h"   /* mf_have_avx2_fma() runtime gate */
 
 #ifdef MBLAS_SIMD_DD
 #include "mf_simd_fast.h"

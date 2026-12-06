@@ -31,6 +31,7 @@
 #include <omp.h>
 #endif
 #include "../common/epblas_facade.h"
+#include "xgemv_core.h"
 
 typedef __complex128 TC;
 
@@ -215,15 +216,6 @@ void xtrsv_serial(
  * xgemv across its long axis and call xgemv_core on their slice. Two barriers
  * per step. Inner GEMV routes through xgemv_core (its own fork gated off by
  * omp_in_parallel()) to avoid nested OMP. */
-
-extern void xgemv_core(
-    char trans,
-    ptrdiff_t m, ptrdiff_t n,
-    const TC *alpha,
-    const TC *a, ptrdiff_t lda,
-    const TC *x, ptrdiff_t incx,
-    const TC *beta,
-    TC *y, ptrdiff_t incy);
 
 void xtrsv_blocked(
     const char *uplo, const char *trans, const char *diag,

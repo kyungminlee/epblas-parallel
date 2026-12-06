@@ -3,9 +3,9 @@
  * double), single-thread core. Owns ALL the numerics shared by the serial
  * and parallel entries: the trans decode, the block-size policy, the scalar
  * and AVX2-SIMD complex packers and micro-kernels (declared in
- * wgemm_kernel.h), plus the public `wgemm_serial` Fortran entry. No OpenMP
- * anywhere on this call path — safe to invoke from inside another routine's
- * parallel region.
+ * wgemm_kernel.h), plus the by-value `wgemm_serial` core (not a Fortran
+ * entry). No OpenMP anywhere on this call path — safe to invoke from inside
+ * another routine's parallel region.
  *
  * Math is bitwise-identical to the previous single wgemm.cpp: the parallel
  * entry (wgemm_parallel.cpp) drives these exact leaves over an
@@ -20,7 +20,7 @@
 #include "mf_pred.h"
 #include <cstdlib>
 #include <cctype>
-#include "mf_dispatch.h"   /* MF_SIMD_TARGET + mf_have_avx2_fma() runtime gate */
+#include "mf_dispatch.h"   /* mf_have_avx2_fma() runtime gate */
 
 #ifdef MBLAS_SIMD_DD
 #include "mf_simd_fast.h"

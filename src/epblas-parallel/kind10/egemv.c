@@ -23,6 +23,7 @@
 #include <omp.h>
 #endif
 #include "../common/epblas_facade.h"
+#include "egemv_core.h"
 
 #define EGEMV_OMP_MIN 64
 

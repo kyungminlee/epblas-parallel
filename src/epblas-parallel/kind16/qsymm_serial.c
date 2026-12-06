@@ -30,10 +30,6 @@ typedef qsymm_TR TR;
 #define MR QGEMM_MR
 #define NR QGEMM_NR
 
-char qsymm_uplo(const char *p) {
-    return blas_up(*p);
-}
-
 /* Pack a sub-block of an UPLO-stored symmetric matrix into qgemm's packed
  * MR/NR panel layout. The `m` depth axis streams along incremental
  * row/column pointers (ao1/ao2) chosen by the running diagonal
