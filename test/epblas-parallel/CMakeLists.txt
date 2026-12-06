@@ -30,6 +30,43 @@ if(TARGET multifloatsf)
     set(_have_multifloats_f TRUE)
 endif()
 
+# Nested-fork guard prerequisites — see the registration in the perf-driver
+# loop below. The harness counts forks by wrapping libgomp's entry points at
+# link time, so it exists only for GCC's OpenMP runtime and a linker with
+# --wrap. Elsewhere the tests are simply not registered.
+include(CheckLinkerFlag)
+set(_epblas_nested_ok FALSE)
+# Imported targets are directory-scoped; the harness itself has an OpenMP
+# pragma, so it needs the C target here and not only through ${_composite}.
+find_package(OpenMP QUIET COMPONENTS C)
+if(CMAKE_C_COMPILER_ID STREQUAL "GNU" AND TARGET OpenMP::OpenMP_C)
+    check_linker_flag(C "LINKER:--wrap=epblas_nested_probe"
+        EPBLAS_PARALLEL_LINKER_HAS_WRAP)
+    if(EPBLAS_PARALLEL_LINKER_HAS_WRAP)
+        set(_epblas_nested_ok TRUE)
+    endif()
+endif()
+# Every libgomp entry point that starts a team. Each needs a __wrap_ in
+# nested_fork_harness.c; a new one libgomp grows shows up as a `threaded`
+# routine that forks zero times at top level.
+set(_epblas_nested_fork_entries
+    GOMP_parallel
+    GOMP_parallel_start
+    GOMP_parallel_reductions
+    GOMP_parallel_sections
+    GOMP_parallel_loop_static
+    GOMP_parallel_loop_dynamic
+    GOMP_parallel_loop_guided
+    GOMP_parallel_loop_runtime
+    GOMP_parallel_loop_nonmonotonic_dynamic
+    GOMP_parallel_loop_nonmonotonic_guided
+    GOMP_parallel_loop_nonmonotonic_runtime
+    GOMP_parallel_loop_maybe_nonmonotonic_runtime)
+# Routines with no threaded path: the harness requires these to fork zero
+# times at top level too, so one that gains threading fails until it is
+# removed from this pattern.
+set(EPBLAS_PARALLEL_NESTED_SERIAL_ONLY "(cabs1|rotg|rotmg|tbsv)$")
+
 foreach(_target IN LISTS EPBLAS_PARALLEL_TESTABLE_TARGETS)
     set(LIB_PREFIX "${EPBLAS_PARALLEL_PREFIX_${_target}}")
     set(_overlay_archive "${LIB_PREFIX}blas_parallel")
@@ -148,6 +185,57 @@ foreach(_target IN LISTS EPBLAS_PARALLEL_TESTABLE_TARGETS)
                 add_test(NAME epblas_parallel_${_name} COMMAND ${_name})
                 set_tests_properties(epblas_parallel_${_name}
                     PROPERTIES LABELS "perf")
+            endif()
+
+            # Nested-fork guard (label "nested"): the same driver source,
+            # linked behind test/epblas-parallel/nested/nested_fork_harness.c,
+            # which runs it once at top level and once from inside a parallel
+            # region and counts the teams libgomp is asked to start. See that
+            # file for what it proves and why the top-level run is checked too.
+            #
+            # One size per routine class, chosen so the routine crosses its
+            # thread gate (the harness fails a `threaded` routine that never
+            # forks, so a size that stops reaching a gate is loud, not
+            # silent) while the kind16-complex kernels stay in seconds:
+            # Level 3 at 64, Level 1 at 32768, Level 2 at 512.
+            if(_epblas_nested_ok)
+                string(REGEX REPLACE "^perf_" "" _stem "${_name}")
+                if(_stem MATCHES "${EPBLAS_PARALLEL_NESTED_SERIAL_ONLY}")
+                    set(_nested_mode serial)
+                else()
+                    set(_nested_mode threaded)
+                endif()
+                if(_stem MATCHES "(gemm|gemmtr|symm|hemm|syrk|herk|syr2k|her2k|trmm|trsm)(_blocked)?$")
+                    set(_nested_size 64)
+                elseif(_stem MATCHES "(asum|axpy|copy|dot|dotc|dotu|nrm2|rot|rotm|scal|swap|amax|cabs1|rotg|rotmg)$")
+                    set(_nested_size 32768)
+                else()
+                    set(_nested_size 512)
+                endif()
+                set(_nested nested_${_stem})
+                add_executable(${_nested} ${_p}
+                    ${CMAKE_CURRENT_SOURCE_DIR}/nested/nested_fork_harness.c)
+                target_link_libraries(${_nested} PRIVATE
+                    ${_composite}
+                    ${_migrated_archive}
+                    eplinalg::blas
+                    OpenMP::OpenMP_C)
+                if(_have_multifloats_f AND "${_target}" STREQUAL "multifloats")
+                    target_link_libraries(${_nested} PRIVATE
+                        $<BUILD_INTERFACE:multifloatsf>)
+                endif()
+                set(_nested_wraps "LINKER:--wrap=main")
+                foreach(_sym ${_epblas_nested_fork_entries})
+                    list(APPEND _nested_wraps "LINKER:--wrap=${_sym}")
+                endforeach()
+                target_link_options(${_nested} PRIVATE ${_nested_wraps})
+                add_test(NAME epblas_parallel_${_nested}
+                    COMMAND ${_nested} ${_nested_mode})
+                set_tests_properties(epblas_parallel_${_nested} PROPERTIES
+                    ENVIRONMENT "OMP_NUM_THREADS=4;BLAS_PERF_ITERS=1;BLAS_PERF_WARMUP=1;BLAS_PERF_SIZES=${_nested_size}"
+                    PROCESSORS 4
+                    TIMEOUT 300
+                    LABELS "nested")
             endif()
         endforeach()
     endif()

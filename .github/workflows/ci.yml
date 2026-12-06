@@ -174,6 +174,15 @@ jobs:
         timeout-minutes: 5
         run: ctest --test-dir build -j$(nproc) --output-on-failure -L lint
 
+      - name: Run ctest (nested)
+        # Nested-fork guard (label "nested"): every perf driver run from
+        # inside a parallel region, counting the teams it asks for. Seed-
+        # independent, so once, not per seed. Registered only for GCC with a
+        # linker that has --wrap; `--no-tests=error` keeps a configuration
+        # that silently registered none from passing.
+        timeout-minutes: 15
+        run: ctest --test-dir build -j$(nproc) --output-on-failure -L nested --no-tests=error
+
       - name: Run ctest (fuzz) across the seed rotation
         # Healthy the whole 5-seed rotation runs in ~5-10 min (the slower
         # gfortran-15 leg is near the top of that). 25 min absorbs a
