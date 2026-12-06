@@ -251,6 +251,18 @@ if(EPBLAS_PARALLEL_PYTHON3)
         TIMEOUT 60
         LABELS "lint")
 
+    # Source lint: scratch memory comes from common/blas_alloc.h only. Those
+    # helpers abort instead of returning NULL, and no kernel tests an
+    # allocation result — sound only while nothing allocates around them. A
+    # raw malloc that slips back in passes every test (the suite never runs
+    # out of memory), so only a source check can see it.
+    add_test(NAME epblas_parallel_raw_alloc_guard
+        COMMAND ${EPBLAS_PARALLEL_PYTHON3}
+                ${CMAKE_SOURCE_DIR}/test/check_raw_alloc.py)
+    set_tests_properties(epblas_parallel_raw_alloc_guard PROPERTIES
+        TIMEOUT 60
+        LABELS "lint")
+
     # Symbol-level lint: every Fortran entry point ships as an LP64/ILP64 pair.
     # EPBLAS_FACADE_PAIR emits `name_` and `name_64_` from one definition, so
     # the two are identical by construction — but nothing forces a new routine
