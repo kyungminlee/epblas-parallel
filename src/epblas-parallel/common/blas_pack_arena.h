@@ -27,7 +27,7 @@
  *     const size_t ap_al = (ap_bytes + 63) & ~(size_t)63;
  *     const size_t need  = ap_al + ((bp_bytes + 63) & ~(size_t)63);
  *     g_pack = blas_pack_arena_reserve(g_pack, &g_pack_cap, need);
- *     if (g_pack) { ... carve Ap at g_pack, Bp at g_pack + ap_al ... }
+ *     ... carve Ap at g_pack, Bp at g_pack + ap_al ...
  *
  * and still owns the carve: how the block is divided (one Ap|Bp pair, two of
  * them, a shared Bp plus a per-thread Ap slot each) differs per kernel and is
@@ -37,19 +37,20 @@
 #define EPBLAS_PARALLEL_BLAS_PACK_ARENA_H
 
 #include <stddef.h>
-#include <stdlib.h>
+
+#include "blas_alloc.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 /* Ensure `*cap` >= `need`, reallocating only on growth; returns the arena
- * (unchanged when it already fits) or NULL if the allocation failed.
+ * (unchanged when it already fits). Never returns NULL: growth goes through
+ * blas_scratch_acquire, which ends the process on failure, so a caller must
+ * not test the result.
  *
  * Grow-only and never shrinks, so a run settles at its high-water mark after a
- * few calls and the steady state costs one compare. On failure `*cap` is reset
- * to 0 rather than left describing a freed block — the caller's `if (arena)`
- * then takes its out-of-memory path, and the next call retries from scratch.
+ * few calls and the steady state costs one compare.
  *
  * Takes and returns void* rather than writing through a T** out-param: the
  * callers hold `TR *` / `T *`, and aliasing those through `void **` is the kind
@@ -59,11 +60,12 @@ static inline void *blas_pack_arena_reserve(void *arena, size_t *cap, size_t nee
 {
     if (need <= *cap)
         return arena;
-    free(arena);
+    blas_scratch_release(arena);
+    *cap = 0;
     size_t grown = need + (need >> 1);      /* 1.5x headroom to amortize regrow */
     grown = (grown + 63) & ~(size_t)63;
-    void *fresh = aligned_alloc(64, grown);
-    *cap = fresh ? grown : 0;
+    void *fresh = blas_scratch_acquire(grown);
+    *cap = grown;
     return fresh;
 }
 

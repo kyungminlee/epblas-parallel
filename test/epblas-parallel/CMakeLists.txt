@@ -276,3 +276,19 @@ if(EPBLAS_PARALLEL_PYTHON3)
             LABELS "lint")
     endif()
 endif()
+
+# The scratch allocator's contract (common/blas_alloc.h): aligned, zeroed where
+# asked, and — the part every kernel depends on — the process ends with a
+# message when the heap says no. The failure cases ask for a size no machine
+# can supply and watch a forked child die, so the test needs fork/waitpid.
+include(CheckSymbolExists)
+check_symbol_exists(fork "unistd.h" EPBLAS_PARALLEL_HAVE_FORK)
+if(EPBLAS_PARALLEL_HAVE_FORK)
+    add_executable(test_blas_alloc unit/test_blas_alloc.c)
+    target_include_directories(test_blas_alloc PRIVATE
+        ${CMAKE_SOURCE_DIR}/src/epblas-parallel/common)
+    add_test(NAME epblas_parallel_blas_alloc_contract COMMAND test_blas_alloc)
+    set_tests_properties(epblas_parallel_blas_alloc_contract PROPERTIES
+        TIMEOUT 60
+        LABELS "fuzz")
+endif()
