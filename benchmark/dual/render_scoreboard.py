@@ -16,15 +16,16 @@ hold their data. $NSDIR points into the gitignored workspace, so on a fresh
 clone — or after the scratch tree is cleaned — they are missing or empty, and a
 one-routine re-render would quietly rewrite a three-family scoreboard as a
 one-family one. Missing dirs are now named on stderr, and a render that
-documents FEWER families than the existing doc is refused unless --allow-shrink.
+documents FEWER families than the existing doc, or drops routines a family of
+that doc lists, is refused unless --allow-shrink.
 
 Usage:
     render_scoreboard.py [out.md] [results_dir ...]
         out.md        default: doc/dev/benchmark/results.md
         results_dir   default: $NSDIR/results_{m,e,q}
                       (each dir's family is inferred from its routines' first letter)
-        --allow-shrink  permit overwriting with fewer families than the doc has
-                        (i.e. you really did mean to drop a family)
+        --allow-shrink  permit overwriting with fewer families or routines than
+                        the doc has (i.e. you really did mean to drop them)
 Env: BAR (flag threshold, default 1.02 — the reps>=40 sub-2% trust floor);
      NSDIR (results tree, default workspace/files/gap5/nsbench — same
      env-with-default convention as run_dual.sh / update_routine.sh, so an
@@ -143,6 +144,26 @@ def families_in_doc(path):
             (FAM_ROW.match(line) for line in path.read_text().splitlines()) if m}
 
 
+FAM_HEAD = re.compile(r"^## ([meq]) ")
+RT_ROW = re.compile(r"^\|\s*\**(\w+?)\**\s*\|\s*\d+\s*\|")
+
+
+def routines_in_doc(path):
+    """family -> routines the existing scoreboard documents, from its per-family tables."""
+    doc, fam = {}, None
+    if not path.exists():
+        return doc
+    for line in path.read_text().splitlines():
+        h = FAM_HEAD.match(line)
+        if h:
+            fam = h.group(1)
+            continue
+        m = RT_ROW.match(line) if fam else None
+        if m:
+            doc.setdefault(fam, set()).add(m.group(1))
+    return doc
+
+
 def main():
     argv = [a for a in sys.argv[1:] if a != "--allow-shrink"]
     allow_shrink = len(argv) != len(sys.argv) - 1
@@ -185,6 +206,21 @@ def main():
             f"{', '.join(sorted(fam_rows))}.\n"
             f"  results dirs read: {', '.join(str(d) for d in dirs)}\n"
             f"  set NSDIR to the tree those families were timed into, "
+            f"or pass --allow-shrink to drop them on purpose.")
+
+    # Same refusal one level down: a family dir that is present but holds only
+    # a few routines would drop every other routine of that family.
+    gone = {f: sorted(rts - {r["rt"] for r in fam_rows[f]})
+            for f, rts in routines_in_doc(out_path).items() if f in fam_rows}
+    gone = {f: rts for f, rts in gone.items() if rts}
+    if gone and not allow_shrink:
+        sys.exit(
+            f"refusing to overwrite {out_path}: this render would drop "
+            + "; ".join(f"{len(rts)} {f} routine(s) ({', '.join(rts[:8])}"
+                        f"{', ...' if len(rts) > 8 else ''})"
+                        for f, rts in sorted(gone.items())) + ".\n"
+            f"  results dirs read: {', '.join(str(d) for d in dirs)}\n"
+            f"  set NSDIR to the tree those routines were timed into, "
             f"or pass --allow-shrink to drop them on purpose.")
 
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")

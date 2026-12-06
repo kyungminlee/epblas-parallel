@@ -100,6 +100,11 @@ GENLIST="$(python3 "$ROOT/benchmark/gen_dual_harnesses.py" "${GENARGS[@]}" --lis
 # Which routines to run: explicit list, or exactly what the generator emitted.
 if [[ -n "$ROUTINES_CSV" ]]; then
   ROUTINES="${ROUTINES_CSV//,/ }"
+  # A requested name the generator did not emit (typo, other family) is an
+  # error, not a skip: nothing would be timed for it.
+  for r in $ROUTINES; do
+    [[ " $GENLIST " == *" $r "* ]] || { echo "no dual driver for '$r' in family '$FAM' (not in the catalog for this family)" >&2; exit 2; }
+  done
 else
   ROUTINES="$GENLIST"
 fi

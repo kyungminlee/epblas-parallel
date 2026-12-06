@@ -31,7 +31,7 @@ wall time (ns/call)** and the ratio **par / reference, smaller = faster**.
    The configure log must say `tests enabled for target <t>` for every family you
    want to sweep — otherwise the `mig` archive and refblas below won't build.
 3. **Toolchain on `PATH`**: `gcc`/`g++`, `gfortran` (the `mig` leg and `-lgfortran`),
-   `libquadmath` (for `q` and `m`), `fypp` (driver templates), `taskset`
+   `libquadmath` (for `q` and `m`), `fypp` (the fuzz driver templates; the test configure requires it), `taskset`
    (util-linux, for core pinning), `objcopy`/`nm`/`ar` (binutils, for namespacing).
    For the **`m` family only**, `gfortran-15`/`g++-15` are the default compilers
    used to rebuild the double-double runtime non-LTO (override with
@@ -125,8 +125,9 @@ collapsible appendix listing every flagged cell worst-first.
   before you time. A background compile skews the ratio.
 - **Never run two pinned sweeps at once.** They contend and poison *both* — the
   single most common way to fabricate a gap. One sweep at a time, full stop.
-- **Pinning is automatic** (`taskset`, OMP=1→one core, OMP=4→four); a warmup spin
-  ramps turbo to steady state before the first timed call.
+- **Pinning is automatic** (`taskset`, OMP=1→one core, OMP=4→four). There is no
+  separate warm-up; min-over-reps with rotated leg order discards the cold first
+  rep.
 - **Wall clock only** (`CLOCK_MONOTONIC`); the harness never uses `cycles:u`
   across thread counts (frequency-variant).
 

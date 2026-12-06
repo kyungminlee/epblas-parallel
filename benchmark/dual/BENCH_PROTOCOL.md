@@ -47,8 +47,8 @@ The dual-link harness removes the separation instead of defending against it:
 
 Plus the standing discipline: pin threads (`taskset`, omp1→one core, omp4→four
 cores); **never run two pinned sweeps at once** (contention poisons both —
-verify the box is idle before timing); a warmup spin ramps turbo to steady
-state before the first timed call.
+verify the box is idle before timing). There is no separate warm-up;
+min-over-reps with rotated leg order discards the cold first rep.
 
 ## The bars (these OVERRIDE the generic "par ≤ ob" default)
 
