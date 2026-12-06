@@ -110,7 +110,7 @@ void xgbmv_core(
             }
         }
     } else if (incx == 1 && incy == 1) {
-        const bool use_omp = (n >= XGBMV_OMP_MIN && blas_omp_max_threads() > 1);
+        const bool use_omp = (n >= XGBMV_OMP_MIN && blas_omp_should_thread());
 #define XGBMV_T_BODY                                                          \
         for (ptrdiff_t j = 0; j < n; ++j) {                                         \
             TC s = zero;                                                       \

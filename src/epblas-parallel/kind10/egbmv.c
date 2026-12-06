@@ -135,7 +135,7 @@ static void egbmv_core(
             }
         }
     } else if (incx == 1 && incy == 1) {
-        const bool use_omp = (n >= EGBMV_OMP_MIN && blas_omp_max_threads() > 1);
+        const bool use_omp = (n >= EGBMV_OMP_MIN && blas_omp_should_thread());
         /* Branch on use_omp in C source — `if(use_omp)` on the pragma
          * still outlines (see Addendum 16). */
 #define EGBMV_T_BODY                                                         \

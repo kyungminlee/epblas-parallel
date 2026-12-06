@@ -112,7 +112,7 @@ void qgbmv_core(
             }
         }
     } else if (incx == 1 && incy == 1) {
-        const bool use_omp = (n >= QGBMV_OMP_MIN && blas_omp_max_threads() > 1);
+        const bool use_omp = (n >= QGBMV_OMP_MIN && blas_omp_should_thread());
 #define QGBMV_T_BODY                                                         \
         for (ptrdiff_t j = 0; j < n; ++j) {                                        \
             TR s = zero;                                                      \

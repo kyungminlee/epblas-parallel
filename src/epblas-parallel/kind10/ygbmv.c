@@ -240,7 +240,7 @@ static void ygbmv_core(
             }
         }
     } else if (incx == 1 && incy == 1) {
-        const bool use_omp = (n >= YGBMV_OMP_MIN && blas_omp_max_threads() > 1);
+        const bool use_omp = (n >= YGBMV_OMP_MIN && blas_omp_should_thread());
         /* Branch on use_omp in C source — `if(use_omp)` on the pragma still
          * outlines the loop body (egbmv Addendum 16), so duplicate it instead. */
 #define YGBMV_T_BODY                                                          \
