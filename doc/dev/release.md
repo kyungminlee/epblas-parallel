@@ -27,11 +27,49 @@ lives in the top-level `VERSION` file — the single source of truth that CMake
    The tarballs do not include `multifloats`; consumers who want the `mw`
    targets install it themselves.
 
+## Packaging
+
+A tarball is the install tree, archived as it is by
+`.github/scripts/package-tarball.sh <install-tree> <tarball>`. `release.yml`
+runs it for each per-compiler tarball and for the combined one. `ci.yml` runs
+it on every push, deletes the install tree, and hands the tarball to
+`.github/scripts/consume-tarball.sh`, which unpacks it and builds against it —
+so the packaging commands a release uses have been exercised before the tag.
+
+`cmake --install` does not install `multifloats`, so there is nothing to
+exclude. The packaging script still fails if a path containing `multifloats`
+is in the archive. That check is a backstop; if it fires, an install rule has
+started installing multifloats again.
+
+`consume-tarball.sh` supplies multifloats the way a consumer does: built from
+the checkout the build fetched, installed into its own prefix, next to the
+unpacked tarball on `CMAKE_PREFIX_PATH`. It checks:
+
+| Leg | multifloats on `CMAKE_PREFIX_PATH` | Expected |
+|---|---|---|
+| 1 | the pinned release | every project under `example/` builds and runs; `mw` targets exist. |
+| 2 | none | both packages are found, `ey`/`qx` link and run, `mw` targets absent, STATUS line names multifloats. |
+| 3 | a copy relabelled older (release, then CMake package version) | same as leg 2. |
+| 4 | a copy relabelled newer | `mw` targets exist. |
+
+Legs 2–4 use `.github/scripts/consume-probe/`, a consumer that asserts which
+targets exist. Legs 3 and 4 relabel the same binaries: they test the version
+comparison in the installed Configs, not a real older or newer multifloats.
+
+To run both locally against a build tree:
+
+```bash
+cmake --install build --prefix /tmp/epblas-install
+.github/scripts/package-tarball.sh /tmp/epblas-install /tmp/epblas.tar.gz
+CC=gcc-15 CXX=g++-15 FC=gfortran-15 .github/scripts/consume-tarball.sh \
+    /tmp/epblas.tar.gz build/_deps/multifloats_fetch-src /tmp/epblas-consume
+```
+
 ## CI / workflows
 
 | Workflow | Trigger | Does |
 |---|---|---|
-| `ci.yml` (CI fuzz) | push to `main`/`develop`, PRs | fuzz gate across gcc/gfortran-12 & -15 and the seed rotation. |
+| `ci.yml` (CI fuzz) | push to `main`/`develop`, PRs | package + consume the tarball, then the fuzz gate, across gcc/gfortran-12 & -15 and the seed rotation. |
 | `release.yml` (Release Libraries) | push of a `v*` tag (or `workflow_dispatch`) | build + test-slot + publish tarballs. |
 
 Both jobs carry `timeout-minutes` guards so a stalled runner fails fast instead

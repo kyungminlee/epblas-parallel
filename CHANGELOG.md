@@ -39,9 +39,14 @@ semantics (minor = feature, patch = fix).
   `multifloats/version.h`. An older multifloats leaves the `mw` targets
   unavailable with a STATUS line naming the required version. Previously any
   multifloats was accepted.
+- Release tarballs are made by `.github/scripts/package-tarball.sh`, with no
+  exclude list. CI runs the same script on every push and then builds every
+  example against the unpacked tarball, with multifloats installed into a
+  separate prefix; it also checks the cases with no multifloats and with an
+  older or newer one (`.github/scripts/consume-tarball.sh`). CI used to
+  consume the raw install tree, and the tarball was built only at tag time.
 - The release workflow fails if the tag does not match `VERSION`, and if any
-  `multifloats` path survives into a tarball. The unused `tag` dispatch input
-  is gone.
+  `multifloats` path is in a tarball. The unused `tag` dispatch input is gone.
 - Fuzz drivers treat a NaN error as a failure; the comparison they used could
   never see one. Rank-1/rank-2, `hbmv` and complex `tbmv` fuzz sizes now reach
   the `epblas-openblas` thread gates.

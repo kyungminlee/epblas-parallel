@@ -133,34 +133,18 @@ jobs:
         run: cmake --install build
 
       - name: Package
-        # The install tree bundles the FetchContent-built multifloats
-        # package: compiler-tagged LTO archives (libmultifloats-lto-*.a is
-        # GCC-version-locked GIMPLE, useless off the exact builder
-        # toolchain) plus the headers, CMake package dir and docs that go
-        # with them. multifloats is an external dependency with its own
-        # releases, so none of it belongs in this tarball. The bundle is
-        # excluded as one unit: shipping lib/cmake/multifloats/ without its
-        # archives would turn find_package(multifloats) from the Config's
-        # soft "mw unavailable" degrade into a hard import-check error.
+        # The install tree is archived as it is, by the script ci.yml runs on
+        # every push and then consumes — see .github/scripts/package-tarball.sh.
+        # There is no --exclude list: multifloats is an external dependency
+        # with its own releases and `cmake --install` does not install it, so
+        # the tree holds nothing but this project's files. The script still
+        # refuses to produce an archive with a multifloats path in it; that is
+        # the backstop, and it failing means the install rules regressed.
         # Consumers who want the mw targets install multifloats themselves
         # and point CMAKE_PREFIX_PATH at it.
         run: |
-          cd install
           ARCHIVE="epblas-parallel-${{ matrix.compiler.name }}-linux-x86_64"
-          tar czf ${{ github.workspace }}/${ARCHIVE}.tar.gz \
-            --exclude='./include/multifloats' \
-            --exclude='./include/multifloats.h' \
-            --exclude='./lib/libmultifloats-lto-*.a' \
-            --exclude='./lib/cmake/multifloats' \
-            --exclude='./share/doc/multifloats' \
-            .
-          # The exclude list mirrors multifloats's install layout, so check
-          # it: no multifloats path may survive into the tarball.
-          LISTING=$(tar tzf "${{ github.workspace }}/${ARCHIVE}.tar.gz")
-          if grep -i multifloats <<<"${LISTING}"; then
-            echo "::error::multifloats files leaked into ${ARCHIVE}.tar.gz - extend the --exclude list"
-            exit 1
-          fi
+          .github/scripts/package-tarball.sh install "${ARCHIVE}.tar.gz"
           echo "ARCHIVE=${ARCHIVE}" >> $GITHUB_ENV
 
       - name: Upload build artifact
@@ -178,6 +162,9 @@ jobs:
     timeout-minutes: 15
     if: startsWith(github.ref, 'refs/tags/v')
     steps:
+      # For .github/scripts/package-tarball.sh only; nothing is built here.
+      - uses: actions/checkout@v6
+
       - name: Download all artifacts
         uses: actions/download-artifact@v8
         with:
@@ -199,7 +186,9 @@ jobs:
         # by a different GCC are interchangeable deliverables, and the
         # alphabetically-last extract (the newest GCC slot) wins —
         # matching how eplinalg merges its own untagged libs
-        # (``libeypblas.a``, ``libmultifloats.a``).
+        # (``libeypblas.a``, ``libmultifloats.a``). Archived by the same
+        # script, and so under the same no-multifloats check, as the
+        # per-compiler tarballs it is merged from.
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
           ARCHIVE="epblas-parallel-v${VERSION}-linux-x86_64"
@@ -208,7 +197,7 @@ jobs:
             echo "  extracting $(basename "$t")"
             tar -xzf "$t" -C combined
           done
-          tar -czf "release/${ARCHIVE}.tar.gz" -C combined .
+          .github/scripts/package-tarball.sh combined "release/${ARCHIVE}.tar.gz"
           ls -lh "release/${ARCHIVE}.tar.gz"
 
       - name: Create release

@@ -102,17 +102,36 @@ jobs:
       - name: Build
         run: cmake --build build -j$(nproc)
 
-      - name: Install and consume the install tree
+      - name: Package, unpack and consume the tarball
         # Regression guard for the downstream consumer path. Everything else in
         # this job builds in-tree, which hides install/export defects: in-tree
         # tests include from the build tree and link through the gfortran
         # driver (so a missing INCLUDES DESTINATION or a missing libm is
-        # invisible). All four examples must configure, compile, link, and run
-        # against nothing but the install tree, and their project() language
-        # sets are the whole point: example/ is `LANGUAGES C`,
-        # example/fortran/ is `LANGUAGES Fortran`, example/cxx/ is
-        # `LANGUAGES C CXX`. Each shape broke on a different exported-target
-        # dependency, so testing one does not cover the others.
+        # invisible).
+        #
+        # What gets consumed is the release tarball, not the install tree: the
+        # tree is archived by .github/scripts/package-tarball.sh — the script
+        # release.yml publishes with — then deleted, and
+        # .github/scripts/consume-tarball.sh unpacks the archive somewhere else
+        # and works from that. The tarball used to be made only at tag time, by
+        # commands no consumer ever ran against.
+        #
+        # multifloats is not in the tarball and `cmake --install` does not
+        # install it, so the script provides it as a consumer must: built on
+        # its own from the checkout this build fetched (the pinned
+        # MULTIFLOATS_GIT_TAG), installed into a separate prefix, both on
+        # CMAKE_PREFIX_PATH. Then it takes multifloats away again, and swaps in
+        # copies relabelled older and newer, to hold the installed Configs to
+        # their contract: no multifloats, or one older than the build used,
+        # leaves ey/qx usable and mw unavailable with a STATUS line — never a
+        # failed find_package — and a newer one is accepted.
+        #
+        # With multifloats present all four examples must configure, compile,
+        # link, and run, and their project() language sets are the whole
+        # point: example/ is `LANGUAGES C`, example/fortran/ is
+        # `LANGUAGES Fortran`, example/cxx/ is `LANGUAGES C CXX`. Each shape
+        # broke on a different exported-target dependency, so testing one does
+        # not cover the others.
         #
         # They all link ::mwblas, which is what holds the mw overlay to the
         # same contract as ey and qx: C++ inside, but usable from a consumer
@@ -132,33 +151,20 @@ jobs:
         # a literal would expire at the next minor bump). Without a version
         # request find_package() never opens <pkg>ConfigVersion.cmake at all,
         # so the file could stop being installed with nothing here noticing.
-        timeout-minutes: 10
+        timeout-minutes: 15
+        env:
+          CC: ${{ matrix.compiler.cc }}
+          CXX: ${{ matrix.compiler.cxx }}
+          FC: ${{ matrix.compiler.fc }}
         run: |
           cmake --install build --prefix "$PWD/_install"
-          EPBLAS_VERSION=$(cat VERSION)
-          cmake -S example -B build-example \
-            -DCMAKE_C_COMPILER=${{ matrix.compiler.cc }} \
-            -DEPBLAS_PARALLEL_REQUIRED_VERSION="$EPBLAS_VERSION" \
-            -DCMAKE_PREFIX_PATH="$PWD/_install"
-          cmake --build build-example -j$(nproc)
-          ./build-example/scale
-          cmake -S example/fortran -B build-example-fortran \
-            -DCMAKE_Fortran_COMPILER=${{ matrix.compiler.fc }} \
-            -DCMAKE_PREFIX_PATH="$PWD/_install"
-          cmake --build build-example-fortran -j$(nproc)
-          ./build-example-fortran/fscale
-          cmake -S example/cxx -B build-example-cxx \
-            -DCMAKE_C_COMPILER=${{ matrix.compiler.cc }} \
-            -DCMAKE_CXX_COMPILER=${{ matrix.compiler.cxx }} \
-            -DCMAKE_PREFIX_PATH="$PWD/_install"
-          cmake --build build-example-cxx -j$(nproc)
-          ./build-example-cxx/mwscale
-          cmake -S example/openblas -B build-example-openblas \
-            -DCMAKE_C_COMPILER=${{ matrix.compiler.cc }} \
-            -DEPBLAS_OPENBLAS_REQUIRED_VERSION="$EPBLAS_VERSION" \
-            -DCMAKE_PREFIX_PATH="$PWD/_install"
-          cmake --build build-example-openblas -j$(nproc)
-          ./build-example-openblas/refscale
+          .github/scripts/package-tarball.sh _install \
+            "$PWD/_package/epblas-parallel-${{ matrix.compiler.name }}-linux-x86_64.tar.gz"
+          rm -rf _install
+          .github/scripts/consume-tarball.sh \
+            "$PWD/_package/epblas-parallel-${{ matrix.compiler.name }}-linux-x86_64.tar.gz" \
+            build/_deps/multifloats_fetch-src \
+            "$PWD/_consume"
 
       - name: Run ctest (lint)
         # Static-source guards (label "lint"): the int-is-boundary-only rule
