@@ -39,7 +39,7 @@ program fuzz_mrotmg
         err = max(err, rel(p_o(1), p_m(1)))
         tol = real64x2(100.0_8) * eps
         call err_stats_record(err%limbs(1))
-        if (err > tol) then; fails = fails + 1; print '(a,i0)', 'FAIL ', ic; end if
+        if (err > tol .or. err /= err) then; fails = fails + 1; print '(a,i0)', 'FAIL ', ic; end if
     end do
     print '(a,i0,a,i0,a,i0)', 'fuzz_mrotmg: ', ncases - fails, '/', ncases, ' passed; tol_fails=', fails
     call err_stats_print()

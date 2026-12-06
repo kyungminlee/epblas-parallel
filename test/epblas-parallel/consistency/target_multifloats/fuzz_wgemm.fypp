@@ -91,7 +91,7 @@ program fuzz_wgemm
 
         call err_stats_record(err%limbs(1))
 
-        if (err > tol) then
+        if (err > tol .or. err /= err) then
             fails = fails + 1
             print '(a,i0,a,2a1,a,3i6,a,3i6)', &
                 'FAIL case ', i, '  trans=', ta, tb, &

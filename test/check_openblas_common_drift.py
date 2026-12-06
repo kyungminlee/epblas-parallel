@@ -63,12 +63,14 @@ def normalize(text, fam):
     side = 0 if fam == 'e' else 1
     for i, (e_side, q_side) in enumerate(EXPECTED):
         text = text.replace((e_side, q_side)[side], f'@X{i}@')
-    # Scalar types, longest spelling first so the complex form wins.
-    text = text.replace('_Complex long double', '@CS@').replace('__complex128', '@CS@')
-    text = text.replace('long double', '@S@').replace('__float128', '@S@')
+    # Scalar types, longest spelling first so the complex form wins. Each
+    # side loses only its own spelling, so the other family's type in a file
+    # survives normalization and shows up as drift.
+    text = text.replace(('_Complex long double', '__complex128')[side], '@CS@')
+    text = text.replace(('long double', '__float128')[side], '@S@')
     # quadmath is a quad-only dependency, not a divergence.
     text = re.sub(r'^#include <quadmath\.h>\n', '', text, flags=re.M)
-    text = text.replace('kind10', '@K@').replace('kind16', '@K@')
+    text = text.replace(('kind10', 'kind16')[side], '@K@')
     text = re.sub(r'\b' + c['macro'] + r'_', '@MACRO@_', text)
     text = re.sub(r'\b' + c['real'] + r'blas_', '@ns@_', text)
     text = re.sub(r'\b' + c['real'] + STEM, '@r@', text)
@@ -81,16 +83,24 @@ def main(argv):
     root = Path(argv[0]) if argv else \
         Path(__file__).resolve().parent.parent / 'src/epblas-openblas/common'
     if not root.is_dir():
+        # The default path is the copy this guard exists for, so its absence
+        # is a failure; an explicitly named directory may be optional.
+        if not argv:
+            print(f"FAIL: no such directory: {root}")
+            return 1
         print(f"SKIP: no such directory: {root}")
         return 0
 
     import difflib
     drift = 0
+    compared = 0
     for stem in PAIRS:
         a, b = root / f'eblas_{stem}', root / f'qblas_{stem}'
         if not (a.exists() and b.exists()):
-            print(f"SKIP: {a.name} / {b.name} not both present")
+            drift += 1
+            print(f"MISSING: {a.name} / {b.name} not both present")
             continue
+        compared += 1
         na = normalize(a.read_text(), 'e')
         nb = normalize(b.read_text(), 'q')
         diff = [l for l in difflib.unified_diff(na, nb, a.name, b.name, lineterm='')
@@ -113,7 +123,7 @@ def main(argv):
         print("      this script with a one-line reason.")
         return 1
 
-    print(f"OK: {len(PAIRS)} e/q file pairs in {root.name}/ are identical after")
+    print(f"OK: {compared} e/q file pairs in {root.name}/ are identical after")
     print(f"    normalizing family prefix, scalar type and literal suffix.")
     return 0
 

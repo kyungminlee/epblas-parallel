@@ -64,7 +64,7 @@ program fuzz_wher2
                 idx = (j - 1) * lda + i
                 if ((uplo == 'L' .and. i >= j) .or. (uplo == 'U' .and. i <= j)) then
                     a_abs = abs(A_mig(idx)); if (a_abs > ref_max) ref_max = a_abs
-                    d_abs = abs(A_ov(idx) - A_mig(idx)); if (d_abs > diff_max) diff_max = d_abs
+                    d_abs = abs(A_ov(idx) - A_mig(idx)); if (d_abs > diff_max .or. d_abs /= d_abs) diff_max = d_abs
                 end if
             end do; end do
             mX = max_abs_complex(X); mY = max_abs_complex(Y); mA0 = max_abs_complex(A0)
@@ -75,7 +75,7 @@ program fuzz_wher2
         end block
         tol = max(real64x2(10.0_8), real64x2(4.0_8 * real(n, 8))) * eps
         call err_stats_record(err%limbs(1))
-        if (err > tol) then
+        if (err > tol .or. err /= err) then
             fails = fails + 1
             print '(a,i0,a,a1,a,i6,a,i3,a,i3)', 'FAIL ', ic, ' U=', uplo, ' n=', n, ' incx=', incx, ' incy=', incy
         end if

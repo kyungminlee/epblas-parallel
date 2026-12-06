@@ -56,7 +56,7 @@ program fuzz_mgemmtr
                     a_abs = abs(C_mig((i-1)*ldc + ix))
                     if (a_abs > ref_max) ref_max = a_abs
                     d_abs = abs(C_ov((i-1)*ldc + ix) - C_mig((i-1)*ldc + ix))
-                    if (d_abs > diff_max) diff_max = d_abs
+                    if (d_abs > diff_max .or. d_abs /= d_abs) diff_max = d_abs
                 end do
             end do
             mA  = max_abs_real(A)
@@ -70,7 +70,7 @@ program fuzz_mgemmtr
         end block
         tol = max(real64x2(10.0_8), real64x2(4.0_8 * real(kk, 8))) * eps
         call err_stats_record(err%limbs(1))
-        if (err > tol) then
+        if (err > tol .or. err /= err) then
             fails = fails + 1
             print '(a,i0,a,3a1,a,2i6)', 'FAIL ', ic, ' uplo/T=', uplo, ta, tb, ' n,k=', n, kk
         end if

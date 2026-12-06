@@ -49,7 +49,7 @@ program fuzz_wgeru
             do j = 1, n; do i = 1, m
                 idx = (j - 1) * lda + i
                 a_abs = abs(A_mig(idx)); if (a_abs > ref_max) ref_max = a_abs
-                d_abs = abs(A_ov(idx) - A_mig(idx)); if (d_abs > diff_max) diff_max = d_abs
+                d_abs = abs(A_ov(idx) - A_mig(idx)); if (d_abs > diff_max .or. d_abs /= d_abs) diff_max = d_abs
             end do; end do
             mX = max_abs_complex(X); mY = max_abs_complex(Y); mA0 = max_abs_complex(A0)
             op_norm = abs(alpha) * mX * mY + mA0
@@ -59,7 +59,7 @@ program fuzz_wgeru
         end block
         tol = max(real64x2(10.0_8), real64x2(4.0_8 * real(max(m, n), 8))) * eps
         call err_stats_record(err%limbs(1))
-        if (err > tol) then
+        if (err > tol .or. err /= err) then
             fails = fails + 1
             print '(a,i0,a,2i6,a,i3,a,i3)', 'FAIL ', ic, ' mn=', m, n, ' incx=', incx, ' incy=', incy
         end if

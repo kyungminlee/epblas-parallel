@@ -61,7 +61,7 @@ program fuzz_${routine}$
             ref_max = 0.0_rk; diff_max = 0.0_rk
             do i = 1, lenx
                 a_abs = abs(X_mig(i)); if (a_abs > ref_max) ref_max = a_abs
-                d_abs = abs(X_ov(i) - X_mig(i)); if (d_abs > diff_max) diff_max = d_abs
+                d_abs = abs(X_ov(i) - X_mig(i)); if (d_abs > diff_max .or. d_abs /= d_abs) diff_max = d_abs
             end do
             err = diff_max / max(ref_max, op_norm, tiny(1.0_rk))
         end block

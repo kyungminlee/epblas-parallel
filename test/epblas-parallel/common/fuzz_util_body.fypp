@@ -333,7 +333,7 @@ contains
                 a = abs(C_ref(idx))
                 if (a > ref_max) ref_max = a
                 a = abs(C_out(idx) - C_ref(idx))
-                if (a > diff_max) diff_max = a
+                if (a > diff_max .or. a /= a) diff_max = a
             end do
         end do
         ! op_norm (when supplied) is the Wilkinson-style upper bound on the
@@ -434,7 +434,7 @@ contains
                 a = abs(C_ref(idx))
                 if (a > ref_max) ref_max = a
                 a = abs(C_out(idx) - C_ref(idx))
-                if (a > diff_max) diff_max = a
+                if (a > diff_max .or. a /= a) diff_max = a
             end do
         end do
         ! op_norm (when supplied) is the Wilkinson-style upper bound on the

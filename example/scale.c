@@ -45,5 +45,9 @@ int main(void)
     for (int i = 0; i < N; ++i)
         printf("  m[%d] = %.1f\n", i, m[2 * i]);
 
+    /* Doubling a small integer is exact in both formats, so the results are
+     * compared for equality and a wrong one fails the run. */
+    for (int i = 0; i < N; ++i)
+        if (x[i] != 2.0L * (i + 1) || m[2 * i] != 2.0 * (i + 1)) return 1;
     return 0;
 }

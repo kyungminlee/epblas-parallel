@@ -8,7 +8,7 @@ find_program(FYPP fypp REQUIRED)
 # Registering them by default made a bare `ctest --test-dir build` a
 # 1087-test, multi-hour run, with nothing but a comment to warn anyone
 # who typed the obvious command. Default OFF, so `ctest` means the
-# ~453-test correctness gate.
+# correctness gate (fuzz, shortteam and lint).
 #
 # This gates `add_test` only. The perf executables are still built
 # unconditionally, so the drivers keep their compile and link coverage

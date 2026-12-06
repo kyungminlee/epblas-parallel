@@ -35,8 +35,10 @@ program fuzz_${routine}$
     do ic = 1, ncases
         ! Salt (audit F1/F2): XTBMV_OMP_MIN = 128 equals the cap (YTBMV
         ! gates at 64), so the plain draw reaches the threaded regime
-        ! only at exactly n = 128 — salt every 8th case past it.
-        n = rand_size_salted_degen(ic, 2, 1, 128, 128, 192)
+        ! only at exactly n = 128 — salt every 8th case past it. The
+        ! epblas-openblas routine threads only for n >= 200, so the salt
+        ! window starts there.
+        n = rand_size_salted_degen(ic, 2, 1, 128, 200, 256)
         k = rand_int_log(0, min(n - 1, 8)); if (k < 0) k = 0
         tol = max(10.0_rk, 4.0_rk * real(n, rk)) * eps
         call random_number(u); if (u < 0.5_8) then; uplo = 'L'; else; uplo = 'U'; end if
@@ -69,7 +71,7 @@ program fuzz_${routine}$
             ref_max = 0.0_rk; diff_max = 0.0_rk
             do i = 1, lenx
                 a_abs = abs(X_mig(i)); if (a_abs > ref_max) ref_max = a_abs
-                d_abs = abs(X_ov(i) - X_mig(i)); if (d_abs > diff_max) diff_max = d_abs
+                d_abs = abs(X_ov(i) - X_mig(i)); if (d_abs > diff_max .or. d_abs /= d_abs) diff_max = d_abs
             end do
             err = diff_max / max(ref_max, op_norm, tiny(1.0_rk))
         end block

@@ -139,13 +139,24 @@ def main(argv):
     root = Path(argv[0]) if argv else \
         Path(__file__).resolve().parent.parent / 'benchmark/drivers'
     if not root.is_dir():
+        # The default path is the tree this guard exists for, so its absence
+        # is a failure; an explicitly named directory may be optional.
+        if not argv:
+            print(f"FAIL: no such directory: {root}")
+            return 1
         print(f"SKIP: no such directory: {root}")
         return 0
 
     base = root / 'target_kind10'
     if not base.is_dir():
-        print(f"SKIP: no kind10 drivers under {root}")
-        return 0
+        print(f"FAIL: no kind10 drivers under {root}")
+        return 1
+
+    absent = [fam for fam in FAMILY if not (root / f'target_{fam}').is_dir()]
+    if absent:
+        print(f"FAIL: missing family directory under {root}: "
+              + ', '.join(f'target_{fam}' for fam in absent))
+        return 1
 
     missing, drifted, checked, skipped = [], [], 0, 0
     seen = {fam: set() for fam in FAMILY}
@@ -214,6 +225,10 @@ def main(argv):
             print("FAIL: a driver exists that no kind10 driver projects onto.")
             print("      If it is a deliberate single-family experiment, add")
             print("      it to EXPECTED_EXTRA with a one-line reason.")
+        return 1
+
+    if checked == 0:
+        print(f"FAIL: no perf driver under {root} was compared with a twin.")
         return 1
 
     print(f"OK: {checked} perf drivers match the kind10 projection across "

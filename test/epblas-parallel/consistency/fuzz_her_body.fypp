@@ -35,7 +35,9 @@ program fuzz_${routine}$
     print '(a,i0,a,i0)', 'fuzz_${routine}$: seed=', seed, '  cases=', ncases
     call seed_rng(seed); fails = 0
     do ic = 1, ncases
-        n = rand_size_degen(ic, 2, 1, 96)
+        ! Salt: the epblas-openblas routine threads only for n*n > 16384,
+        ! above the plain cap, so every 8th case is drawn from 129..192.
+        n = rand_size_salted_degen(ic, 2, 1, 96, 129, 192)
         tol = max(10.0_rk, 4.0_rk * real(n, rk)) * eps
         call random_number(u); if (u < 0.5_8) then; uplo = 'L'; else; uplo = 'U'; end if
         call random_number(u); alpha = real(2.0_8 * u - 1.0_8, rk)
@@ -75,7 +77,7 @@ program fuzz_${routine}$
                     if ((uplo == 'L' .and. i >= j) .or. (uplo == 'U' .and. i <= j)) then
                         a_abs = abs(A_mig(idx)); if (a_abs > ref_max) ref_max = a_abs
                         dz = A_ov(idx) - A_mig(idx); d_abs = abs(dz)
-                        if (d_abs > diff_max) diff_max = d_abs
+                        if (d_abs > diff_max .or. d_abs /= d_abs) diff_max = d_abs
                     end if
                 end do
             end do

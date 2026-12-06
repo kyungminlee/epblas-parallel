@@ -58,7 +58,7 @@ program fuzz_wgemv
             ref_max = real64x2(0.0_8); diff_max = real64x2(0.0_8)
             do i = 1, leny_alloc
                 a_abs = abs(Y_mig(i)); if (a_abs > ref_max) ref_max = a_abs
-                d_abs = abs(Y_ov(i) - Y_mig(i)); if (d_abs > diff_max) diff_max = d_abs
+                d_abs = abs(Y_ov(i) - Y_mig(i)); if (d_abs > diff_max .or. d_abs /= d_abs) diff_max = d_abs
             end do
             if (trans == 'N') then; keff = n; else; keff = m; end if
             mA = max_abs_complex(A); mX = max_abs_complex(X); mY0 = max_abs_complex(Y0)
@@ -69,7 +69,7 @@ program fuzz_wgemv
         end block
         tol = max(real64x2(10.0_8), real64x2(4.0_8 * real(max(m, n), 8))) * eps
         call err_stats_record(err%limbs(1))
-        if (err > tol) then
+        if (err > tol .or. err /= err) then
             fails = fails + 1
             print '(a,i0,a,a1,a,2i6,a,i3,a,i3)', 'FAIL ', ic, ' T=', trans, ' mn=', m, n, ' incx=', incx, ' incy=', incy
         end if

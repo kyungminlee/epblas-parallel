@@ -70,7 +70,7 @@ program fuzz_${routine}$
             do i = 1, lenx
                 a_abs = abs(X_mig(i)); if (a_abs > ref_max) ref_max = a_abs
                 dz = X_ov(i) - X_mig(i); d_abs = abs(dz)
-                if (d_abs > diff_max) diff_max = d_abs
+                if (d_abs > diff_max .or. d_abs /= d_abs) diff_max = d_abs
             end do
             err = diff_max / max(ref_max, op_norm, tiny(1.0_rk))
         end block

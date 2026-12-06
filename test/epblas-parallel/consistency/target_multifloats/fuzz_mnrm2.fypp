@@ -40,7 +40,7 @@ program fuzz_mnrm2
         end block
         tol = max(real64x2(20.0_8), real64x2(8.0_8 * real(n, 8))) * eps
         call err_stats_record(err%limbs(1))
-        if (err > tol) then; fails = fails + 1; print '(a,i0,a,2i6)', 'FAIL ', ic, ' n,incx=', n, incx; end if
+        if (err > tol .or. err /= err) then; fails = fails + 1; print '(a,i0,a,2i6)', 'FAIL ', ic, ' n,incx=', n, incx; end if
         deallocate(X)
     end do
     print '(a,i0,a,i0,a,i0)', 'fuzz_mnrm2: ', ncases - fails, '/', ncases, ' passed; tol_fails=', fails

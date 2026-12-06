@@ -57,6 +57,11 @@ def main(argv):
     doc = Path(argv[1]) if len(argv) > 1 else DOC
 
     if not src.is_dir():
+        # The default path is the tree this guard exists for, so its absence
+        # is a failure; an explicitly named directory may be optional.
+        if not argv:
+            print(f"FAIL: no such directory: {src}")
+            return 1
         print(f"SKIP: no such directory: {src}")
         return 0
     if not doc.exists():

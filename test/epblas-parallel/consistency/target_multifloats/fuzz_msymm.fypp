@@ -97,7 +97,7 @@ program fuzz_msymm
 
         call err_stats_record(err%limbs(1))
 
-        if (err > tol) then
+        if (err > tol .or. err /= err) then
             fails = fails + 1
             print '(a,i0,a,2a1,a,2i6)', &
                 'FAIL case ', ic, '  SU=', side, uplo, '  mn=', m, n

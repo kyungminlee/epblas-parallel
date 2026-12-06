@@ -43,7 +43,9 @@ program fuzz_wdotu
         end block
         tol = max(real64x2(10.0_8), real64x2(4.0_8 * real(n, 8))) * eps
         call err_stats_record(err%limbs(1))
-        if (err > tol) then; fails = fails + 1; print '(a,i0,a,3i6)', 'FAIL ', ic, ' n,incx,incy=', n, incx, incy; end if
+        if (err > tol .or. err /= err) then
+            fails = fails + 1; print '(a,i0,a,3i6)', 'FAIL ', ic, ' n,incx,incy=', n, incx, incy
+        end if
         deallocate(X, Y)
     end do
     print '(a,i0,a,i0,a,i0)', 'fuzz_wdotu: ', ncases - fails, '/', ncases, ' passed; tol_fails=', fails

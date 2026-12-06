@@ -41,4 +41,10 @@ program scale
    do i = 1, n
       print '(A,I0,A,F6.1)', '  m(', i, ') = ', m(2*i - 1)
    end do
+
+   ! Doubling a small integer is exact in both formats, so the results are
+   ! compared for equality and a wrong one fails the run.
+   do i = 1, n
+      if (x(i) /= real(2*i, wp) .or. m(2*i - 1) /= real(2*i, dp)) error stop 1
+   end do
 end program scale

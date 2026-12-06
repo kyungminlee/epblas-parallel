@@ -105,7 +105,7 @@ program fuzz_wherk
                         if (a_abs > ref_max) ref_max = a_abs
                         dz = C_ov(idx) - C_mig(idx)
                         d_abs = abs(dz)
-                        if (d_abs > diff_max) diff_max = d_abs
+                        if (d_abs > diff_max .or. d_abs /= d_abs) diff_max = d_abs
                     end if
                 end do
             end do
@@ -141,7 +141,7 @@ program fuzz_wherk
 
         call err_stats_record(err%limbs(1))
 
-        if (err > tol) then
+        if (err > tol .or. err /= err) then
             fails = fails + 1
             print '(a,i0,a,2a1,a,2i6,a,2i6)', &
                 'FAIL case ', ic, '  UT=', uplo, trans, &
