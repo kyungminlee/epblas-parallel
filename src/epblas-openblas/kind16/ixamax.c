@@ -64,6 +64,12 @@ int ixamax_(const int *N, const C *x, const int *INCX)
                 ptrdiff_t start = (ptrdiff_t)tid * chunk;
                 ptrdiff_t end   = start + chunk;
                 if (end > n) end = n;
+                /* A slice after the first must not open on a NaN magnitude: the
+                 * kernel seeds from its first element and `a > NaN` is never
+                 * true, so the rest of the slice would go unseen. Skip leading
+                 * NaNs, as the serial scan passes over any NaN that is not x[0]. */
+                if (tid > 0)
+                    while (start < end && cabs1(x[start * incx]) != cabs1(x[start * incx])) ++start;
                 if (start < end) {
                     ptrdiff_t li; T lm;
                     iamax_kernel(end - start, x + start*incx, incx, &li, &lm);

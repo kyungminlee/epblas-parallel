@@ -1,6 +1,7 @@
 #! Consistency fuzz — real IAMAX (1-based argmax of |x|). Returns integer.
 program fuzz_${routine}$
     use fuzz_util
+    use, intrinsic :: ieee_arithmetic, only: ieee_value, ieee_quiet_nan
     implicit none
     interface
         function ${routine}$(n, x, incx) result(k)
@@ -17,32 +18,184 @@ program fuzz_${routine}$
         end function
     end interface
     integer :: seed, ncases, ic, n, incx, lenx, fails
-    integer :: k_ov, k_mig
+    integer :: k_ov, k_mig, k_exp, nan_kind, nan_mig_diff
+    real(rk) :: qnan
     real(rk), allocatable :: X(:)
     seed = read_seed(); ncases = read_cases(); call err_stats_init(ncases)
     print '(a,i0,a,i0)', 'fuzz_${routine}$: seed=', seed, '  cases=', ncases
-    call seed_rng(seed); fails = 0
+    call seed_rng(seed); fails = 0; nan_mig_diff = 0
+    qnan = ieee_value(1.0_rk, ieee_quiet_nan)
     do ic = 1, ncases
         ! Salt (audit F1): IEAMAX_OMP_MIN = 10000 (serial when n <= gate)
         ! sits above the 4096 cap — IQAMAX gates at 128, inside it. Every
         ! 8th case reaches the threaded partial[]-reduce argmax (and its
         ! lowest-index tie-break).
         n = rand_size_salted_degen(ic, 2, 1, 4096, 10001, 20000); incx = rand_incx_pos()
+        ! NaN cases (the 8289fd3 regression): every 8th case, on a residue
+        ! the salt (0) and the zero-extent draw (1, 2, 3) leave free, is a
+        ! unit-stride vector past EVERY threading gate (10000 is the highest:
+        ! kind10 here, and both kinds in epblas-openblas) with NaNs planted
+        ! by plant_nans below. nan_kind cycles through eight layouts, so the
+        ! 200-case run sees each three times and the 50-case one sees six.
+        nan_kind = 0
+        if (mod(ic, 8) == 5) then
+            nan_kind = 1 + mod(ic / 8, 8)
+            n = rand_int_log(10001, 20000); incx = 1
+        end if
         lenx = vec_len(n, incx)
         allocate(X(lenx))
         call fill_matrix_real(X, lenx, 1, lenx)
+        if (nan_kind > 0) call plant_nans()
         k_ov  = ${routine}$(n, X, incx)
         k_mig = ${routine}$_migrated(n, X, incx)
-        if (k_ov /= k_mig) then
+        ! With NaNs present the expected index is the library's serial rule,
+        ! computed here by serial_scan, not whatever the baseline returns:
+        ! the baseline is only COUNTED against that rule (reported after the
+        ! loop if it ever differs), so a baseline with another NaN
+        ! convention cannot turn a correct kernel into a failure or hide a
+        ! wrong one.
+        k_exp = k_mig
+        if (nan_kind > 0) then
+            k_exp = serial_scan()
+            if (k_mig /= k_exp) nan_mig_diff = nan_mig_diff + 1
+        end if
+        if (k_ov /= k_exp) then
             fails = fails + 1
             call err_stats_record(1.0_rk)
-            print '(a,i0,a,2i6,a,2i6)', 'FAIL ', ic, ' n,incx=', n, incx, ' got/exp=', k_ov, k_mig
+            if (nan_kind > 0) then
+                print '(a,i0,a,2i6,a,2i6,a,i0,a,i0)', 'FAIL ', ic, ' n,incx=', n, incx, &
+                    ' got/exp=', k_ov, k_exp, ' nan_kind=', nan_kind, ' baseline=', k_mig
+            else
+                print '(a,i0,a,2i6,a,2i6)', 'FAIL ', ic, ' n,incx=', n, incx, ' got/exp=', k_ov, k_exp
+            end if
         else
             call err_stats_record(0.0_rk)
         end if
         deallocate(X)
     end do
     print '(a,i0,a,i0,a,i0)', 'fuzz_${routine}$: ', ncases - fails, '/', ncases, ' passed; tol_fails=', fails
+    if (nan_mig_diff > 0) print '(a,i0,a)', 'fuzz_${routine}$: note: baseline differs from the serial NaN rule on ', &
+        nan_mig_diff, ' NaN case(s)'
     call err_stats_print()
     if (fails > 0) error stop 1
+
+contains
+
+    ! The library's serial rule, which the threaded kernels must reproduce:
+    ! seed with element 1 WHATEVER it is, then move only on a strict `>`.
+    ! A comparison with NaN is false either way round, so a NaN at x(1)
+    ! wins outright (the answer is 1), any later NaN is skipped, and the
+    ! lowest index wins a tie. Only called with incx == 1.
+    function serial_scan() result(k)
+        integer :: k, i
+        real(rk) :: bv, v
+        k = 0
+        if (n < 1) return
+        k = 1; bv = mag(X(1))
+        do i = 2, n
+            v = mag(X(i))
+            if (v > bv) then; k = i; bv = v; end if
+        end do
+    end function serial_scan
+
+    pure function mag(z) result(v)
+        real(rk), intent(in) :: z
+        real(rk) :: v
+        v = abs(z)
+    end function mag
+
+    ! Plant NaNs in X(1:n) (incx == 1) in the layout nan_kind selects, plus
+    ! a dominant element where the layout has a definite winner:
+    !   1  NaN at x(1) only                          -> the answer is 1
+    !   2  NaN runs at every slice start
+    !   3  as 2, with the dominant element directly behind a run
+    !   4  NaN tail (the last 1..n/2 elements)
+    !   5  all NaN                                   -> the answer is 1
+    !   6  random NaNs, density drawn per case
+    !   7  NaN at x(1) AND at every slice start      -> the answer is 1
+    !   8  slice starts plus sparse random NaNs, and an exact tie
+    !      between two dominant elements
+    ! "Every slice start" means: for every team size 2..64, the first
+    ! `run` (1..4) elements of every slice but the first, under BOTH
+    ! partitions in use — epblas-parallel's balanced blas_part_bound and
+    ! epblas-openblas's fixed chunk ceil(n/nth). The team the test actually
+    ! gets is therefore covered without the driver knowing it. A slice that
+    ! opens with a NaN is exactly what 8289fd3 fixed: its local scan seeded
+    ! on the NaN, reported it, and the reduce then dropped the whole slice.
+    ! The dominant element sits in the upper half of the vector — never in
+    ! slice 0, for any team of 2 or more — so that failure cannot hide
+    ! behind a winner that happens to live in the one slice that still
+    ! worked.
+    subroutine plant_nans()
+        logical, allocatable :: msk(:)
+        integer :: nth, t, s, r, run, p, q, tail
+        real(8) :: v, dens
+        allocate(msk(n)); msk = .false.
+        call random_number(v); run = 1 + int(v * 4.0_8)
+        if (nan_kind == 2 .or. nan_kind == 3 .or. nan_kind == 7 .or. nan_kind == 8) then
+            do nth = 2, 64
+                do t = 1, nth - 1
+                    s = t * (n / nth) + min(t, mod(n, nth))
+                    do r = 1, run
+                        if (s + r <= n) msk(s + r) = .true.
+                    end do
+                    s = t * ((n + nth - 1) / nth)
+                    do r = 1, run
+                        if (s + r <= n) msk(s + r) = .true.
+                    end do
+                end do
+            end do
+        end if
+        select case (nan_kind)
+        case (1, 7)
+            msk(1) = .true.
+        case (4)
+            call random_number(v); tail = 1 + int(v * real(n / 2 - 1, 8))
+            msk(n - tail + 1 : n) = .true.
+        case (5)
+            msk = .true.
+        case (6, 8)
+            call random_number(dens)
+            if (nan_kind == 8) then; dens = 0.05_8 * dens; else; dens = dens * dens; end if
+            do p = 1, n
+                call random_number(v); if (v < dens) msk(p) = .true.
+            end do
+        end select
+        ! Dominant element: first non-NaN position at or after p.
+        call random_number(v)
+        select case (nan_kind)
+        case (3)
+            ! Directly behind the NaN run that opens the LAST slice of a
+            ! random team size (balanced partition) — always past n/2.
+            nth = 2 + int(v * 63.0_8)
+            p = (nth - 1) * (n / nth) + min(nth - 1, mod(n, nth)) + 1
+        case (4)
+            p = 1 + int(v * real(n / 2, 8))
+        case default
+            p = n / 2 + 2 + int(v * real(n / 4, 8))
+        end select
+        do while (p <= n)
+            if (.not. msk(p)) exit
+            p = p + 1
+        end do
+        if (p <= n) then
+            X(p) = -8.0_rk
+            ! Layout 8 adds an exact tie at the last non-NaN position: the
+            ! lower index must still win across slices.
+            if (nan_kind == 8) then
+                q = n
+                do while (q > p)
+                    if (.not. msk(q)) exit
+                    q = q - 1
+                end do
+                if (q > p) X(q) = -8.0_rk
+            end if
+        end if
+        do p = 1, n
+            if (msk(p)) then
+                X(p) = qnan
+            end if
+        end do
+        deallocate(msk)
+    end subroutine plant_nans
 end program
