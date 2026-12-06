@@ -17,6 +17,9 @@ semantics (minor = feature, patch = fix).
 - Threaded `ieamax` / `iyamax` / `iqamax` / `ixamax` now return the same index
   as the serial scan when `x` contains NaN. A slice whose first element was
   NaN used to be dropped from the reduction.
+- The same defect in the `epblas-openblas` ports: threaded `ieamax`, `iyamax`,
+  `iqamax`, `ixamax`, `imamax` and `iwamax` could return the index of a NaN
+  that opened a slice after the first. They now agree with the serial scan.
 - `egbmv` / `ygbmv` / `qgbmv` / `xgbmv`, transposed unit-stride path: no longer
   opens a nested parallel region when called from inside one.
 - `epblas-openblas` kind16 and multifloats Level-3 drivers (22 routines): a
@@ -47,6 +50,24 @@ semantics (minor = feature, patch = fix).
   consume the raw install tree, and the tarball was built only at tag time.
 - The release workflow fails if the tag does not match `VERSION`, and if any
   `multifloats` path is in a tarball. The unused `tag` dispatch input is gone.
+- `epblas-parallel` ends the process with a message on stderr when a scratch
+  allocation fails, in every kernel. Kernels used to improvise: some returned
+  with the output partly updated, some skipped worksharing constructs the rest
+  of the team was waiting in. All scratch now comes from
+  `common/blas_alloc.h`, and `test/check_raw_alloc.py` (label `lint`) rejects a
+  raw `malloc`/`calloc`/`aligned_alloc`/`free` elsewhere in that tree.
+- New test label `nested` (GCC with a linker that has `--wrap`): every perf
+  driver is run at top level and again from inside a parallel region, counting
+  the teams it asks the OpenMP runtime for. A routine that forks inside the
+  region fails, and so does a threaded routine that never forks at top level.
+  CI runs it once per compiler.
+- Fuzz coverage: `trmv` sizes reach the kind16 block path (320 and up);
+  `i?amax` vectors carry NaNs on one case in eight; `gbmv` draws a case that
+  crosses the `epblas-openblas` gate; the multifloats rank-1/rank-2 drivers
+  reach the `epblas-openblas` gates; every multifloats driver draws zero
+  extents.
+- `check_int_boundary.py` flags a hand-indexed partition walk next to a
+  worksharing loop.
 - Fuzz drivers treat a NaN error as a failure; the comparison they used could
   never see one. Rank-1/rank-2, `hbmv` and complex `tbmv` fuzz sizes now reach
   the `epblas-openblas` thread gates.
