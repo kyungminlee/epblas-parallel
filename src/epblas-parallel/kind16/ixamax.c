@@ -53,6 +53,17 @@ __attribute__((noinline)) static bool ixamax_omp(ptrdiff_t n, const TC *x, ptrdi
         ptrdiff_t nth = blas_omp_num_threads();
         ptrdiff_t lo = blas_part_bound(n, tid, nth);
         ptrdiff_t hi = blas_part_bound(n, tid + 1, nth);
+        /* A slice after the first must not open on a NaN magnitude: the kernel
+         * seeds from its first element and `v > NaN` is never true, so the
+         * rest of the slice would go unseen. Skip leading NaNs, as the serial
+         * scan passes over any NaN that is not x[0]. */
+        if (tid > 0) {
+            while (lo < hi) {
+                const R m = fabsq(__real__ x[lo]) + fabsq(__imag__ x[lo]);
+                if (m == m) break;
+                ++lo;
+            }
+        }
         if (lo < hi) {
             R bv;
             ptrdiff_t li = ixamax_kernel(hi - lo, x + lo, &bv);
@@ -60,9 +71,11 @@ __attribute__((noinline)) static bool ixamax_omp(ptrdiff_t n, const TC *x, ptrdi
             pidx[tid] = lo + li;
         }
     }
-    R bv = -1.0Q;
-    ptrdiff_t best = 0;
-    for (ptrdiff_t i = 0; i < nthreads; ++i) {
+    /* Slice 0 starts at x[0] and is never empty, so it seeds the reduce the
+     * way x[0] seeds the serial scan (a NaN there is never replaced). */
+    R bv = pval[0];
+    ptrdiff_t best = pidx[0];
+    for (ptrdiff_t i = 1; i < nthreads; ++i) {
         if (pidx[i] >= 0 && pval[i] > bv) { bv = pval[i]; best = pidx[i]; }
     }
     *out = best + 1;   /* 1-based */
