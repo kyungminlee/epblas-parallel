@@ -7,6 +7,37 @@ semantics (minor = feature, patch = fix).
 
 ## [Unreleased]
 
+### Fixed
+- `qtrmv` / `xtrmv` (kind16), upper no-transpose, `n >= 320`: the block path
+  partitioned the columns for the requested team and indexed the partition by
+  thread id, so a team shorter than requested (`OMP_THREAD_LIMIT`,
+  `OMP_DYNAMIC`) skipped whole column ranges and returned a wrong vector. The
+  blocks are now handed out by a worksharing loop. Results at a full team are
+  bit-identical to before.
+- Threaded `ieamax` / `iyamax` / `iqamax` / `ixamax` now return the same index
+  as the serial scan when `x` contains NaN. A slice whose first element was
+  NaN used to be dropped from the reduction.
+- `egbmv` / `ygbmv` / `qgbmv` / `xgbmv`, transposed unit-stride path: no longer
+  opens a nested parallel region when called from inside one.
+- `epblas-openblas` kind16 and multifloats Level-3 drivers (22 routines): a
+  failed pack-buffer allocation used to return with `C` scaled by `beta` and
+  not updated. They now allocate before the beta pass and abort with a
+  message, as the kind10 drivers already did.
+
+### Changed
+- The release workflow fails if the tag does not match `VERSION`, and if any
+  `multifloats` path survives into a tarball. The unused `tag` dispatch input
+  is gone.
+- Fuzz drivers treat a NaN error as a failure; the comparison they used could
+  never see one. Rank-1/rank-2, `hbmv` and complex `tbmv` fuzz sizes now reach
+  the `epblas-openblas` thread gates.
+- `check_openblas_common_drift.py` and `check_perf_driver_parity.py` fail on a
+  missing input instead of reporting OK over nothing, and the drift lint no
+  longer accepts the other family's scalar type.
+- `render_scoreboard.py` refuses a render that would drop routines from an
+  existing board (`--allow-shrink` overrides); `run_dual.sh` exits 2 when a
+  requested routine has no driver.
+
 ## [0.17.2] - 2026-08-04
 
 ### Removed

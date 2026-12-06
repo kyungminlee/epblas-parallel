@@ -15,15 +15,13 @@
 
 ## Sanitizers
 
-No sanitizer preset ships; add flags to a throwaway build. ASan+UBSan catches
-the common overlay bugs (heap overflow in a pack arena, OOB in a band/packed
-index, `uplo`/`trans` mishandling):
+The `asan` preset configures a Debug ASan+UBSan tree in `build-asan/`.
+ASan+UBSan catches the common overlay bugs (heap overflow in a pack arena, OOB
+in a band/packed index, `uplo`/`trans` mishandling):
 
 ```bash
-cmake -S . -B build-asan -DCMAKE_BUILD_TYPE=Debug \
-    -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" \
-    -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"
-cmake --build build-asan -j8
+cmake --preset asan
+cmake --build --preset asan -j8
 BLAS_FUZZ_SEED=42 ctest --test-dir build-asan -L fuzz -R <routine>
 ```
 

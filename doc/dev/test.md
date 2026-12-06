@@ -7,9 +7,10 @@ path).
 ## Correctness: the fuzz gate
 
 Each fuzz driver A/Bs the overlay against eplinalg's migrated netlib baseline
-over randomized dims/args and fails on the first mismatch. This is the
-correctness gate; the serial and threaded paths must both match the baseline
-bit-for-bit (identical summation order).
+over randomized dims/args and fails if any case differs from the baseline by
+more than a small eps-scaled tolerance (or is NaN); the pure-move `copy`/`swap`
+drivers and the integer `i?amax` drivers compare exactly. This is the
+correctness gate.
 
 ```bash
 cmake --workflow --preset fuzz                    # configure + build + gate
@@ -39,7 +40,7 @@ this project compiles, and wrong in one it does not — or, in one case, simply
 absent, where the build's own file glob means absence compiles fine.
 
 ```bash
-ctest --test-dir build -L lint          # ~1 s, no build needed beyond configure
+ctest --test-dir build -L lint          # ~1 s; the ILP64 pair guard reads the built archives
 ctest --test-dir build -L 'fuzz|lint'   # the full gate
 ```
 
@@ -76,3 +77,8 @@ pass/fail bars, and how to run it, with the full runbook and rationale in
 ```bash
 benchmark/dual/update_routine.sh e etbsv     # re-time + refresh doc/dev/benchmark/results.md
 ```
+
+`ctest -L perf` and `ctest -L sweep` match no tests in a hand-configured tree:
+those tests are registered only with `-DEPBLAS_PARALLEL_REGISTER_LONG_TESTS=ON`,
+which the `perf`/`sweep`/`e2e` presets set through `linux-long`
+([configure.md](configure.md)).

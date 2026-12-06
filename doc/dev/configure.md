@@ -33,11 +33,15 @@ Override with `-D<option>=<value>` at configure time.
 | `EPBLAS_PARALLEL_USE_SYSTEM_MULTIFLOATS` | `OFF` | consume `multifloats` via `find_package()` instead of FetchContent (nothing bundled). |
 | `EPBLAS_PREFER_IOMP5` | `ON` | use Intel `libiomp5` as the OpenMP runtime when found (GOMP-ABI compatible; hot-team reuse cuts the wakeup tax). |
 | `MULTIFLOATS_DIR` | — | local `multifloats` checkout, bypassing the network fetch. |
+| `EPBLAS_PARALLEL_MARCH` | `native` | value passed to `-march` for the overlay kernels; empty disables the flag. The default is host-specific — set e.g. `sandybridge` (what `release.yml` uses) for an archive that must run on other CPUs. |
+| `EPBLAS_OPENBLAS_MARCH` | `native` | same, for the `epblas-openblas` archives. |
+| `EPBLAS_PARALLEL_REGISTER_LONG_TESTS` | `OFF` | register the `perf` and `sweep` tests with ctest (they run for hours); set by the `linux-long` preset. |
 
 ## Presets
 
-`CMakePresets.json` ships `configure`/`build` presets (`linux`) and four
-`cmake --workflow` chains (configure → build → labelled ctest):
+`CMakePresets.json` ships `configure`/`build` presets (`linux`, `linux-long`,
+`release`, `debug`, `asan`) and four `cmake --workflow` chains (configure →
+build → labelled ctest):
 
 | Preset | Runs | Wall-clock |
 |---|---|---|
@@ -69,7 +73,7 @@ reconfiguring does not re-fetch. Knobs (all in
 | Variable | Default | Meaning |
 |---|---|---|
 | `EPBLAS_PARALLEL_FETCH_BASELINE` | `ON` | Fetch at all. `OFF` falls back to whatever you put on `CMAKE_PREFIX_PATH`. |
-| `EPLINALG_BASELINE_VERSION` | `v0.19.0` | Release tag to pull. **The single source of truth for the pin** — both CI workflows parse it out of that file. |
+| `EPLINALG_BASELINE_VERSION` | `v0.19.0` | Release tag to pull. **The single source of truth for the pin** — both CI workflows configure through this module and only forward an optional dispatch override. |
 | `EPLINALG_BASELINE_MPI` | `intelmpi` | MPI flavour in the asset name (`seq`, `mpich`, `openmpi`, `intelmpi`), matching what CI tests against. Only selects which asset is downloaded — the baseline packages consumed here have no MPI in their link interface, so no MPI implementation has to be installed. |
 | `EPLINALG_BASELINE_REPO` | GitHub eplinalg | Host repo for the releases. |
 

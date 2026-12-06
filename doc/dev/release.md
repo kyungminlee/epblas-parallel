@@ -24,6 +24,8 @@ lives in the top-level `VERSION` file — the single source of truth that CMake
    `ctest -L fuzz` as the release correctness signal, and it publishes the
    GitHub release with per-compiler tarballs
    (`epblas-parallel-<compiler>-linux-x86_64.tar.gz`) plus a combined tarball.
+   The tarballs do not include `multifloats`; consumers who want the `mw`
+   targets install it themselves.
 
 ## CI / workflows
 
