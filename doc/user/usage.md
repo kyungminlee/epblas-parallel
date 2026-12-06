@@ -47,7 +47,7 @@ change what you get.
 What `::mwblas` does need is its own dependencies: multifloats and an OpenMP
 runtime. multifloats is not part of this package's install tree or tarballs —
 install it separately and put its prefix on `CMAKE_PREFIX_PATH` — and it must
-be at least the release this package was built against (v0.11.1 for the
+be at least the release this package was built against (v0.13.0 for the
 current tarballs; the STATUS line names the required version when yours is
 older). If either fails to resolve,
 `find_package(epblas-parallel REQUIRED)` still succeeds — you get a STATUS line

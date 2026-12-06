@@ -28,6 +28,14 @@ semantics (minor = feature, patch = fix).
   message, as the kind10 drivers already did.
 
 ### Changed
+- Pinned multifloats moves v0.11.1 → v0.13.0 (`MULTIFLOATS_GIT_TAG`). The
+  CMake package version is unchanged (2.0.0), so it is a drop-in for the
+  build; two things follow from it:
+  - the installed Configs require the built-against release as a minimum, so
+    consumers of the `mw` targets now need multifloats >= 0.13.0;
+  - multifloats >= 0.12.0 exports `-ffp-contract=off` to its consumers, and
+    it overrides the `-ffp-contract=on` the `m`/`w` kernels were compiled
+    with. The fuzz and nested suites pass unchanged.
 - `cmake --install` no longer installs multifloats. Until now a source install
   put the FetchContent-built multifloats package (headers, LTO archive, CMake
   package, docs) under the prefix, and the release tarballs removed it again
