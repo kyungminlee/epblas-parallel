@@ -25,9 +25,9 @@ program fuzz_wscal
     print '(a,i0,a,i0)', 'fuzz_wscal: seed=', seed, '  cases=', ncases
     call seed_rng(seed); fails = 0
     do ic = 1, ncases
-        n = rand_int_log(1, 4096); incx = rand_incx_pos()
+        n = rand_size_degen(ic, 2, 1, 4096); incx = rand_incx_pos()
         call rand_alpha_beta_complex(alpha, beta_unused)
-        lenx = 1 + (n - 1) * abs(incx)
+        lenx = vec_len(n, incx)
         allocate(X0(lenx), X_ov(lenx), X_mig(lenx))
         call fill_matrix_complex(X0, lenx, 1, lenx)
         X_ov = X0; X_mig = X0

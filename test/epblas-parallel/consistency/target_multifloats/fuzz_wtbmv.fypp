@@ -33,7 +33,7 @@ program fuzz_wtbmv
     do ic = 1, ncases
         ! Salt (audit F1): WTBMV_OMP_MIN = 256 sits above the 64 cap
         ! — every 8th case draws from the threaded regime.
-        n = rand_size_salted(ic, 1, 64, 256, 384)
+        n = rand_size_salted_degen(ic, 2, 1, 64, 256, 384)
         k = rand_int_log(0, min(n - 1, 8)); if (k < 0) k = 0
         call random_number(u); if (u < 0.5_8) then; uplo = 'L'; else; uplo = 'U'; end if
         call random_number(u)
@@ -44,7 +44,7 @@ program fuzz_wtbmv
         call random_number(u); if (u < 0.5_8) then; diag = 'N'; else; diag = 'U'; end if
         lda = (k + 1) + rand_pad()
         incx = rand_incx()
-        lenx_alloc = 1 + (n - 1) * abs(incx)
+        lenx_alloc = vec_len(n, incx)
         allocate(A(lda * n), X0(lenx_alloc), X_ov(lenx_alloc), X_mig(lenx_alloc))
         call fill_matrix_complex(A, k + 1, n, lda)
         do i = 1, n

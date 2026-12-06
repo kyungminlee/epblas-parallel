@@ -35,13 +35,13 @@ program fuzz_whpmv
     do ic = 1, ncases
         ! Salt (audit F1): WHPMV_OMP_MIN = 256 sits above the 96 cap
         ! — every 8th case draws from the threaded regime.
-        n = rand_size_salted(ic, 1, 96, 256, 384)
+        n = rand_size_salted_degen(ic, 2, 1, 96, 256, 384)
         call random_number(u); if (u < 0.5_8) then; uplo = 'L'; else; uplo = 'U'; end if
         call rand_alpha_beta_complex(alpha, beta)
         plen = n * (n + 1) / 2
         incx = rand_incx(); incy = rand_incx()
-        lenx_alloc = 1 + (n - 1) * abs(incx)
-        leny_alloc = 1 + (n - 1) * abs(incy)
+        lenx_alloc = vec_len(n, incx)
+        leny_alloc = vec_len(n, incy)
         allocate(AP(plen), X(lenx_alloc), Y0(leny_alloc), Y_ov(leny_alloc), Y_mig(leny_alloc))
         call fill_matrix_complex(AP, plen, 1, plen)
         ! Force diagonal real.

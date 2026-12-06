@@ -28,11 +28,11 @@ program fuzz_maxpy
     print '(a,i0,a,i0)', 'fuzz_maxpy: seed=', seed, '  cases=', ncases
     call seed_rng(seed); fails = 0
     do ic = 1, ncases
-        n = rand_int_log(1, 4096)
+        n = rand_size_degen(ic, 2, 1, 4096)
         incx = rand_incx(); incy = rand_incx()
         call rand_alpha_beta(alpha, beta_unused)
-        lenx = 1 + (n - 1) * abs(incx)
-        leny = 1 + (n - 1) * abs(incy)
+        lenx = vec_len(n, incx)
+        leny = vec_len(n, incy)
         allocate(X(lenx), Y0(leny), Y_ov(leny), Y_mig(leny))
         call fill_matrix_real(X, lenx, 1, lenx)
         call fill_matrix_real(Y0, leny, 1, leny)

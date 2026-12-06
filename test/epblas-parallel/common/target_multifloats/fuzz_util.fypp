@@ -17,6 +17,8 @@ module fuzz_util
 
     public :: read_seed, read_cases, seed_rng
     public :: rand_int_log, rand_size_salted, salted_case
+    public :: rand_size_degen, rand_size_salted_degen, degen_case
+    public :: vec_len
     public :: rand_trans, rand_trans_complex
     public :: rand_alpha_beta, rand_alpha_beta_complex
     public :: fill_matrix_real, max_rel_err_real, check_sentinels_real
@@ -138,6 +140,51 @@ contains
             k = rand_int_log(lo, cap)
         end if
     end function rand_size_salted
+
+    ! The zero-extent helpers below mirror common/fuzz_util_body.fypp (the
+    ! kind10/kind16 module) name for name and residue for residue; see the
+    ! comments there for the full rationale. This module lacked them, so no
+    ! multifloats driver ever passed m, n or k == 0 and the quick-return
+    ! paths of the multifloats kernels were covered by inspection only.
+
+    ! True on the cases rand_size_degen collapses to zero. `which` staggers
+    ! the residues (1 = first extent, 2 = second, 3 = third) so each
+    ! degenerate axis is exercised ALONE. Period 16; 1..3 are outside
+    ! {0, 8}, the residues salted_case() claims, so a size is never asked
+    ! to be both gate-pinned and zero.
+    function degen_case(ic, which) result(d)
+        integer, intent(in) :: ic, which
+        logical :: d
+        d = (mod(ic, 16) == which)
+    end function degen_case
+
+    ! rand_int_log(lo, cap), but 0 on the cases degen_case() selects. The
+    ! zero is applied AFTER the draw, so the RNG stream stays aligned.
+    function rand_size_degen(ic, which, lo, cap) result(k)
+        integer, intent(in) :: ic, which, lo, cap
+        integer :: k
+        k = rand_int_log(lo, cap)
+        if (degen_case(ic, which)) k = 0
+    end function rand_size_degen
+
+    ! Salted AND degenerate (the residue sets are disjoint).
+    function rand_size_salted_degen(ic, which, lo, cap, gate_lo, gate_hi) result(k)
+        integer, intent(in) :: ic, which, lo, cap, gate_lo, gate_hi
+        integer :: k
+        k = rand_size_salted(ic, lo, cap, gate_lo, gate_hi)
+        if (degen_case(ic, which)) k = 0
+    end function rand_size_salted_degen
+
+    ! Allocation length of a BLAS vector with logical length n and stride
+    ! inc: 1 + (n-1)*|inc|, floored at 1. The bare formula goes negative at
+    ! n == 0 with |inc| > 1; the floor also leaves one element for the
+    ! comparison to check that a quick return left the buffer untouched.
+    function vec_len(n, inc) result(l)
+        integer, intent(in) :: n, inc
+        integer :: l
+        l = 1 + (n - 1) * abs(inc)
+        if (l < 1) l = 1
+    end function vec_len
 
     function rand_trans() result(c)
         character :: c

@@ -35,7 +35,7 @@ program fuzz_mspmv
         ! Salt (audit F1): MSPMV_OMP_MIN = 256 sits above the 128 cap;
         ! the wave-1 wrong-result bug lived in the threaded unit-stride
         ! axpydot leg this salt now reaches.
-        n = rand_size_salted(ic, 1, 128, 256, 384)
+        n = rand_size_salted_degen(ic, 2, 1, 128, 256, 384)
         call random_number(u); if (u < 0.5_8) then; uplo = 'L'; else; uplo = 'U'; end if
         call rand_alpha_beta(alpha, beta)
         plen = n * (n + 1) / 2
@@ -49,8 +49,8 @@ program fuzz_mspmv
             incx = 1; incy = 1
             if (mod(ic, 32) == 0) then; uplo = 'L'; else; uplo = 'U'; end if
         end if
-        lenx_alloc = 1 + (n - 1) * abs(incx)
-        leny_alloc = 1 + (n - 1) * abs(incy)
+        lenx_alloc = vec_len(n, incx)
+        leny_alloc = vec_len(n, incy)
         allocate(AP(plen), X(lenx_alloc), Y0(leny_alloc), Y_ov(leny_alloc), Y_mig(leny_alloc))
         call fill_matrix_real(AP, plen, 1, plen)
         call fill_matrix_real(X, lenx_alloc, 1, lenx_alloc)

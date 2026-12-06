@@ -28,8 +28,8 @@ program fuzz_mcopy
         ! sits above the 4096 cap (its threaded
         ! window tops out at OMP_MAX = 262144, far above the salt) — every 8th
         ! case draws from the threaded regime.
-        n = rand_size_salted(ic, 1, 4096, 8193, 16384); incx = rand_incx(); incy = rand_incx()
-        lenx = 1 + (n - 1) * abs(incx); leny = 1 + (n - 1) * abs(incy)
+        n = rand_size_salted_degen(ic, 2, 1, 4096, 8193, 16384); incx = rand_incx(); incy = rand_incx()
+        lenx = vec_len(n, incx); leny = vec_len(n, incy)
         allocate(X0(lenx), Y0(leny), X_ov(lenx), Y_ov(leny), X_mig(lenx), Y_mig(leny))
         call fill_matrix_real(X0, lenx, 1, lenx); call fill_matrix_real(Y0, leny, 1, leny)
         X_ov = X0; Y_ov = Y0; X_mig = X0; Y_mig = Y0

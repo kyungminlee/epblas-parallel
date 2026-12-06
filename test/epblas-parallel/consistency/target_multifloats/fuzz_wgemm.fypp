@@ -44,9 +44,9 @@ program fuzz_wgemm
     fails = 0
     sentinel_fails = 0
     do i = 1, ncases
-        m = rand_int_log(1, 256)
-        n = rand_int_log(1, 256)
-        k = rand_int_log(1, 256)
+        m = rand_size_degen(i, 1, 1, 256)
+        n = rand_size_degen(i, 2, 1, 256)
+        k = rand_size_degen(i, 3, 1, 256)
         tol = max(real64x2(10.0_8), &
                   real64x2(4.0_8 * real(k, 8))) * eps
         ta = rand_trans_complex()

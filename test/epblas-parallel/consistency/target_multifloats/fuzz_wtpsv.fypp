@@ -33,7 +33,7 @@ program fuzz_wtpsv
     do ic = 1, ncases
         ! Salt (audit F1): WTPSV_OMP_MIN = 256 (threaded blocked solve) sits above the 64 cap
         ! — every 8th case draws from the threaded regime.
-        n = rand_size_salted(ic, 1, 64, 256, 384)
+        n = rand_size_salted_degen(ic, 2, 1, 64, 256, 384)
         call random_number(u); if (u < 0.5_8) then; uplo = 'L'; else; uplo = 'U'; end if
         call random_number(u)
         if (u < 1.0_8/3.0_8) then; trans = 'N'
@@ -45,7 +45,7 @@ program fuzz_wtpsv
         incx = rand_incx()
         ! The threaded blocked solve dispatches only for incx == 1.
         if (salted_case(ic)) incx = 1
-        lenx_alloc = 1 + (n - 1) * abs(incx)
+        lenx_alloc = vec_len(n, incx)
         allocate(AP(plen), X0(lenx_alloc), X_ov(lenx_alloc), X_mig(lenx_alloc))
         call fill_matrix_complex(AP, plen, 1, plen)
         jk = 0

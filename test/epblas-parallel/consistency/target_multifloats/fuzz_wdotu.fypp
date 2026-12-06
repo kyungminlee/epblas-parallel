@@ -28,8 +28,8 @@ program fuzz_wdotu
         ! Salt (audit F1): WDOTU_OMP_MIN = 8192 (serial when n <= gate)
         ! sits above the 4096 cap — every 8th
         ! case draws from the threaded regime.
-        n = rand_size_salted(ic, 1, 4096, 8193, 16384); incx = rand_incx(); incy = rand_incx()
-        lenx = 1 + (n - 1) * abs(incx); leny = 1 + (n - 1) * abs(incy)
+        n = rand_size_salted_degen(ic, 2, 1, 4096, 8193, 16384); incx = rand_incx(); incy = rand_incx()
+        lenx = vec_len(n, incx); leny = vec_len(n, incy)
         allocate(X(lenx), Y(leny))
         call fill_matrix_complex(X, lenx, 1, lenx); call fill_matrix_complex(Y, leny, 1, leny)
         d_ov  = wdotu(n, X, incx, Y, incy)

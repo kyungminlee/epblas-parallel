@@ -25,7 +25,7 @@ program fuzz_mrotm
     print '(a,i0,a,i0)', 'fuzz_mrotm: seed=', seed, '  cases=', ncases
     call seed_rng(seed); fails = 0
     do ic = 1, ncases
-        n = rand_int_log(1, 4096); incx = rand_incx(); incy = rand_incx()
+        n = rand_size_degen(ic, 2, 1, 4096); incx = rand_incx(); incy = rand_incx()
         call random_number(u)
         if (u < 0.25_8) then
             param(1) = real64x2(-2.0_8); param(2:5) = real64x2(0.0_8)
@@ -39,7 +39,7 @@ program fuzz_mrotm
             param(1) = real64x2(1.0_8); param(2) = real64x2(0.8_8); param(3) = real64x2(0.0_8)
             param(4) = real64x2(0.0_8); param(5) = real64x2(0.5_8)
         end if
-        lenx = 1 + (n - 1) * abs(incx); leny = 1 + (n - 1) * abs(incy)
+        lenx = vec_len(n, incx); leny = vec_len(n, incy)
         allocate(X0(lenx), Y0(leny), X_ov(lenx), Y_ov(leny), X_mig(lenx), Y_mig(leny))
         call fill_matrix_real(X0, lenx, 1, lenx); call fill_matrix_real(Y0, leny, 1, leny)
         X_ov = X0; Y_ov = Y0; X_mig = X0; Y_mig = Y0

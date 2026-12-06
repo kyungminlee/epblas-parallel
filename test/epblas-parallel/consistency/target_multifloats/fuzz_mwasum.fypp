@@ -27,8 +27,8 @@ program fuzz_mwasum
         ! Salt (audit F1): MWASUM_OMP_MIN = 8192 (serial when n <= gate)
         ! sits above the 4096 cap — every 8th
         ! case draws from the threaded regime.
-        n = rand_size_salted(ic, 1, 4096, 8193, 16384); incx = pick_pos()
-        lenx = 1 + (n - 1) * abs(incx)
+        n = rand_size_salted_degen(ic, 2, 1, 4096, 8193, 16384); incx = pick_pos()
+        lenx = vec_len(n, incx)
         allocate(X(lenx))
         call fill_matrix_complex(X, lenx, 1, lenx)
         r_ov  = mwasum(n, X, incx)

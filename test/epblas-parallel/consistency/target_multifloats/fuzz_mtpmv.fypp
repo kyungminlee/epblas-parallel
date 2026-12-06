@@ -32,13 +32,13 @@ program fuzz_mtpmv
     do ic = 1, ncases
         ! Salt (audit F1): MTPMV_OMP_MIN = 128 sits above the 96 cap
         ! — every 8th case draws from the threaded regime.
-        n = rand_size_salted(ic, 1, 96, 128, 192)
+        n = rand_size_salted_degen(ic, 2, 1, 96, 128, 192)
         call random_number(u); if (u < 0.5_8) then; uplo = 'L'; else; uplo = 'U'; end if
         call random_number(u); if (u < 0.5_8) then; trans = 'N'; else; trans = 'T'; end if
         call random_number(u); if (u < 0.5_8) then; diag = 'N'; else; diag = 'U'; end if
         plen = n * (n + 1) / 2
         incx = rand_incx()
-        lenx_alloc = 1 + (n - 1) * abs(incx)
+        lenx_alloc = vec_len(n, incx)
         allocate(AP(plen), X0(lenx_alloc), X_ov(lenx_alloc), X_mig(lenx_alloc))
         call fill_matrix_real(AP, plen, 1, plen)
         ! Boost diagonal.

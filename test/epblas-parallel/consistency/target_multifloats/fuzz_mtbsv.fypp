@@ -30,14 +30,14 @@ program fuzz_mtbsv
     print '(a,i0,a,i0)', 'fuzz_mtbsv: seed=', seed, '  cases=', ncases
     call seed_rng(seed); fails = 0
     do ic = 1, ncases
-        n = rand_int_log(1, 96)
+        n = rand_size_degen(ic, 2, 1, 96)
         k = rand_int_log(0, min(n - 1, 8)); if (k < 0) k = 0
         call random_number(u); if (u < 0.5_8) then; uplo = 'L'; else; uplo = 'U'; end if
         call random_number(u); if (u < 0.5_8) then; trans = 'N'; else; trans = 'T'; end if
         call random_number(u); if (u < 0.5_8) then; diag = 'N'; else; diag = 'U'; end if
         lda = (k + 1) + rand_pad()
         incx = rand_incx()
-        lenx_alloc = 1 + (n - 1) * abs(incx)
+        lenx_alloc = vec_len(n, incx)
         allocate(A(lda * n), X0(lenx_alloc), X_ov(lenx_alloc), X_mig(lenx_alloc))
         call fill_matrix_real(A, k + 1, n, lda)
         do i = 1, n

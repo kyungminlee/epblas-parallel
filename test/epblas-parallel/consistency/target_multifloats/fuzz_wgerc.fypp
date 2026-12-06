@@ -29,12 +29,12 @@ program fuzz_wgerc
     print '(a,i0,a,i0)', 'fuzz_wgerc: seed=', seed, '  cases=', ncases
     call seed_rng(seed); fails = 0
     do ic = 1, ncases
-        m = rand_int_log(1, 128); n = rand_int_log(1, 128)
+        m = rand_size_degen(ic, 1, 1, 128); n = rand_size_degen(ic, 2, 1, 128)
         call rand_alpha_beta_complex(alpha, dummy_beta)
         lda = m + rand_pad(); if (lda < 1) lda = 1
         incx = rand_incx(); incy = rand_incx()
-        lenx_alloc = 1 + (m - 1) * abs(incx)
-        leny_alloc = 1 + (n - 1) * abs(incy)
+        lenx_alloc = vec_len(m, incx)
+        leny_alloc = vec_len(n, incy)
         allocate(A0(lda * n), A_ov(lda * n), A_mig(lda * n), X(lenx_alloc), Y(leny_alloc))
         call fill_matrix_complex(A0, m, n, lda)
         call fill_matrix_complex(X, lenx_alloc, 1, lenx_alloc)
