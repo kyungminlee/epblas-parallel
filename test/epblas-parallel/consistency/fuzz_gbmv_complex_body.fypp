@@ -41,6 +41,21 @@ program fuzz_${routine}$
         n = rand_size_degen(ic, 2, 1, 128)
         kl = rand_int_log(0, min(m - 1, 8)); if (kl < 0) kl = 0
         ku = rand_int_log(0, min(n - 1, 8)); if (ku < 0) ku = 0
+        ! Joint draw for the epblas-openblas gate, which the independent
+        ! draws above cannot cross. That port threads only when
+        !     m * n >= 125000  .and.  kl + ku >= 15
+        ! m, n <= 128 gives at most 16384, and kl, ku <= 8 reach 15
+        ! only when both draw their top values, so its partition / private-y
+        ! reduce path never ran. mod(ic, 16) == 8 — half the salted residues —
+        ! draws a large matrix with a still-narrow band: m, n in 500..640
+        ! (m * n >= 250000) and kl + ku in 15..24. The case costs
+        ! O(n * (kl + ku)), so it adds no measurable time. It also runs the
+        ! epblas-parallel threaded path (m or n >= YGBMV/XGBMV_OMP_MIN = 32) at a
+        ! wider band than the 0..8 draw gives.
+        if (mod(ic, 16) == 8) then
+            m = rand_int_log(500, 640); n = rand_int_log(500, 640)
+            kl = rand_int_log(3, 12); ku = 15 - kl + rand_int_log(0, 9)
+        end if
         tol = max(10.0_rk, 4.0_rk * real(max(m, n), rk)) * eps
         call random_number(u)
         if (u < 1.0_8 / 3.0_8) then; trans = 'N'

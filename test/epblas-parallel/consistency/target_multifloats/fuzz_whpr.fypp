@@ -32,12 +32,15 @@ program fuzz_whpr
     print '(a,i0,a,i0)', 'fuzz_whpr: seed=', seed, '  cases=', ncases
     call seed_rng(seed); fails = 0
     do ic = 1, ncases
-        n = rand_int_log(1, 96)
+        ! Salt: WHPR_OMP_MIN = 64 is inside the cap, but the epblas-openblas
+        ! routine threads only for n*n > 16384 (n >= 129), above it — every
+        ! 8th case draws 129..192 so both packages run their threaded path.
+        n = rand_size_salted_degen(ic, 2, 1, 96, 129, 192)
         call random_number(u); if (u < 0.5_8) then; uplo = 'L'; else; uplo = 'U'; end if
         call rand_alpha_beta(alpha, dummy_beta_re)
         plen = n * (n + 1) / 2
         incx = rand_incx()
-        lenx_alloc = 1 + (n - 1) * abs(incx)
+        lenx_alloc = vec_len(n, incx)
         allocate(AP0(plen), AP_ov(plen), AP_mig(plen), X(lenx_alloc))
         call fill_matrix_complex(AP0, plen, 1, plen)
         ! Force diagonal of AP0 real.

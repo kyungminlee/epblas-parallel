@@ -32,13 +32,16 @@ program fuzz_msyr2
     print '(a,i0,a,i0)', 'fuzz_msyr2: seed=', seed, '  cases=', ncases
     call seed_rng(seed); fails = 0
     do ic = 1, ncases
-        n = rand_int_log(1, 128)
+        ! Salt: MSYR2_OMP_MIN = 64 is inside the cap, but the epblas-openblas
+        ! routine threads only for n*n > 16384 (n >= 129), above it — every
+        ! 8th case draws 129..192 so both packages run their threaded path.
+        n = rand_size_salted_degen(ic, 2, 1, 128, 129, 192)
         call random_number(u); if (u < 0.5_8) then; uplo = 'L'; else; uplo = 'U'; end if
         call rand_alpha_beta(alpha, dummy_beta)
         lda = n + rand_pad(); if (lda < 1) lda = 1
         incx = rand_incx(); incy = rand_incx()
-        lenx_alloc = 1 + (n - 1) * abs(incx)
-        leny_alloc = 1 + (n - 1) * abs(incy)
+        lenx_alloc = vec_len(n, incx)
+        leny_alloc = vec_len(n, incy)
         allocate(A0(lda * n), A_ov(lda * n), A_mig(lda * n), X(lenx_alloc), Y(leny_alloc))
         call fill_matrix_real(A0, n, n, lda)
         call fill_matrix_real(X, lenx_alloc, 1, lenx_alloc)
