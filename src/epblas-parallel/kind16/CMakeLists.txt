@@ -166,5 +166,5 @@ target_link_libraries(${LIB_PREFIX}blas_parallel PUBLIC quadmath)
 target_link_libraries(${LIB_PREFIX}blas_parallel PUBLIC m)
 
 if(OpenMP_C_FOUND)
-    target_link_libraries(${LIB_PREFIX}blas_parallel PUBLIC OpenMP::OpenMP_C)
+    target_link_libraries(${LIB_PREFIX}blas_parallel PRIVATE OpenMP::OpenMP_C)
 endif()

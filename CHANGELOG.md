@@ -28,6 +28,15 @@ semantics (minor = feature, patch = fix).
   message, as the kind10 drivers already did.
 
 ### Changed
+- The installed targets no longer pass compile flags on to consumers. OpenMP
+  and multifloats were PUBLIC link dependencies of the archives, so their
+  usage requirements came along: `-fopenmp` on the consumer's own sources,
+  and for the `mw` targets multifloats' include directory, `cxx_std_17` and
+  (from 0.12.0) `-ffp-contract=off`. Both are now link-only
+  (`$<LINK_ONLY:...>` in the exported targets): the libraries still reach the
+  consumer's link line, nothing reaches its compile line. A consumer that
+  uses OpenMP or the multifloats headers itself must now say so
+  (`find_package(OpenMP)`, `multifloats::multifloats`).
 - Pinned multifloats moves v0.11.1 → v0.13.0 (`MULTIFLOATS_GIT_TAG`). The
   CMake package version is unchanged (2.0.0), so it is a drop-in for the
   build; two things follow from it:

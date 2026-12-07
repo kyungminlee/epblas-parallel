@@ -137,7 +137,7 @@ epblas_add_kind_archive(${LIB_PREFIX}blas_openblas
 )
 
 if(OpenMP_C_FOUND)
-    target_link_libraries(${LIB_PREFIX}blas_openblas PUBLIC OpenMP::OpenMP_C)
+    target_link_libraries(${LIB_PREFIX}blas_openblas PRIVATE OpenMP::OpenMP_C)
 endif()
 # sqrtq / ldexpq / conjq / crealq / cabsq come from libquadmath; m for any
 # residual double-precision libm calls (e.g. ceil in the L3 block sizing).

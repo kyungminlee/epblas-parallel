@@ -433,7 +433,7 @@ foreach(_target IN LISTS EPBLAS_PARALLEL_BUILT_TARGETS)
     # through the WHOLE_ARCHIVE generator expression below, so add
     # it directly on the composite's INTERFACE.
     if(OpenMP_C_FOUND)
-        target_link_libraries(${_composite} INTERFACE OpenMP::OpenMP_C)
+        target_link_libraries(${_composite} INTERFACE "$<LINK_ONLY:OpenMP::OpenMP_C>")
     endif()
 
     # Generated version.h lives in the build tree; the INSTALL_INTERFACE half

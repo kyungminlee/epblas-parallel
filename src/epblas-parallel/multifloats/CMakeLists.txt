@@ -167,7 +167,7 @@ set_source_files_properties(mtbsv.cpp PROPERTIES COMPILE_OPTIONS "-falign-loops=
 set_source_files_properties(mtbmv.cpp PROPERTIES COMPILE_OPTIONS "-falign-loops=32")
 
 # multifloats C library provides adddd / muldd / fmadd / cmuldd / ...
-target_link_libraries(${LIB_PREFIX}blas_parallel PUBLIC multifloats)
+target_link_libraries(${LIB_PREFIX}blas_parallel PRIVATE multifloats)
 
 # libm for the plain-double sqrt calls (multifloats itself supplies
 # sqrtdd/fabsdd, not the scalar fallbacks). See kind10 for why PUBLIC.
@@ -181,9 +181,9 @@ target_link_libraries(${LIB_PREFIX}blas_parallel PUBLIC m)
 target_link_libraries(${LIB_PREFIX}blas_parallel PUBLIC ${EPBLAS_CXX_RUNTIME_LIBRARIES})
 
 if(OpenMP_CXX_FOUND)
-    target_link_libraries(${LIB_PREFIX}blas_parallel PUBLIC OpenMP::OpenMP_CXX)
+    target_link_libraries(${LIB_PREFIX}blas_parallel PRIVATE OpenMP::OpenMP_CXX)
 elseif(OpenMP_C_FOUND)
-    target_link_libraries(${LIB_PREFIX}blas_parallel PUBLIC OpenMP::OpenMP_C)
+    target_link_libraries(${LIB_PREFIX}blas_parallel PRIVATE OpenMP::OpenMP_C)
 endif()
 
 # AVX2/FMA double-double SIMD kernels (mf_simd_fast.h / mf_simd_exact.h /

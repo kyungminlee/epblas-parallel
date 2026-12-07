@@ -148,7 +148,7 @@ epblas_add_kind_archive(${LIB_PREFIX}blas_openblas
 )
 
 if(OpenMP_CXX_FOUND)
-    target_link_libraries(${LIB_PREFIX}blas_openblas PUBLIC OpenMP::OpenMP_CXX)
+    target_link_libraries(${LIB_PREFIX}blas_openblas PRIVATE OpenMP::OpenMP_CXX)
 endif()
 # multifloats supplies the float64x2 type + its libm surface (sqrtdd,
 # ldexpdd, c*dd, …); m for any residual double-precision libm calls; the C++
@@ -156,4 +156,5 @@ endif()
 # driver does not supply — see the EPBLAS_CXX_RUNTIME_LIBRARIES block in the
 # top-level CMakeLists.txt.
 target_link_libraries(${LIB_PREFIX}blas_openblas
-    PUBLIC multifloats m ${EPBLAS_CXX_RUNTIME_LIBRARIES})
+    PUBLIC m ${EPBLAS_CXX_RUNTIME_LIBRARIES})
+target_link_libraries(${LIB_PREFIX}blas_openblas PRIVATE multifloats)

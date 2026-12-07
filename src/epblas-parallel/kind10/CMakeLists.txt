@@ -215,7 +215,7 @@ set_source_files_properties(egbmv.c PROPERTIES COMPILE_OPTIONS "-falign-loops=32
 # choice — Intel libiomp5 preferred via EPBLAS_PREFER_IOMP5 — is handled
 # centrally in the top-level CMakeLists).
 if(OpenMP_C_FOUND)
-    target_link_libraries(${LIB_PREFIX}blas_parallel PUBLIC OpenMP::OpenMP_C)
+    target_link_libraries(${LIB_PREFIX}blas_parallel PRIVATE OpenMP::OpenMP_C)
 endif()
 
 # libm: the kernels call sqrt/sqrtl (enrm2/eynrm2 finalize, yrotg, and the
