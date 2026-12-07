@@ -139,11 +139,9 @@ epblas_add_kind_archive(${LIB_PREFIX}blas_openblas
     COMPILE_OPTIONS
         # NOT =fast: fast contracts across statements and breaks the
         # error-free two_prod/two_sum transforms the DD type relies on.
-        # multifloats >= 0.12.0 exports -ffp-contract=off PUBLIC, and it
-        # lands after this flag on the command line, so off is what the
-        # kernels are compiled with. This stays as the floor for a
-        # multifloats that does not pin it (older, or configured with
-        # MULTIFLOATS_PIN_FP_SEMANTICS=OFF).
+        # multifloats 0.12.0-0.13.0 exported -ffp-contract=off, which landed
+        # after this flag and won; from 0.14.0 it exports nothing and this is
+        # what the kernels get.
         -ffp-contract=on
 )
 

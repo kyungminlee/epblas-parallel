@@ -122,7 +122,7 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
 
 The multifloats target's kernels call the multifloats C API, which is likewise
 fetched rather than vendored: `FetchContent` pulls
-`MULTIFLOATS_GIT_TAG` (currently `v0.13.0`; `v0.11.1` is the floor for serving `::mwblas`
+`MULTIFLOATS_GIT_TAG` (currently `v0.14.0`; `v0.11.1` is the floor for serving `::mwblas`
 to a consumer with no `CXX` enabled) from
 `MULTIFLOATS_GIT_REPO`. Point `-DMULTIFLOATS_DIR=<path>` at a local checkout to
 build against working changes, or set
@@ -143,10 +143,10 @@ configure time and baked into `epblas-{parallel,openblas}Config.cmake`:
 | Number | Example | Read from | Enforced by |
 |---|---|---|---|
 | CMake package version (multifloats's ABI version) | `2.0.0` | `multifloatsConfigVersion.cmake` | `find_package(multifloats <version> QUIET)` |
-| release version | `0.13.0` | `VERSION` in the source tree, or the installed `multifloats/version.h` | comparing against the found package's `multifloats/version.h` |
+| release version | `0.14.0` | `VERSION` in the source tree, or the installed `multifloats/version.h` | comparing against the found package's `multifloats/version.h` |
 
 The release version is not what `find_package` compares, which is why the
 Configs check it separately. Both are minimums. multifloats's own version file
 is `SameMajorVersion`, so a multifloats with a different ABI major is turned
 down by multifloats itself. The configure log prints the recorded pair
-(`built against multifloats 0.13.0 (CMake package version 2.0.0)`).
+(`built against multifloats 0.14.0 (CMake package version 2.0.0)`).

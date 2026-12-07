@@ -172,7 +172,7 @@ endif()
 #     package on the C-ABI axis (`MULTIFLOATS_ABI_VERSION`.0.0, e.g. 2.0.0,
 #     COMPATIBILITY SameMajorVersion), so `find_package(multifloats 0.11.1)`
 #     would be refused by every multifloats in existence.
-#   EPBLAS_MULTIFLOATS_RELEASE_VERSION — the release number (0.13.0), which is
+#   EPBLAS_MULTIFLOATS_RELEASE_VERSION — the release number (0.14.0), which is
 #     the axis a "built against vX, needs >= vX" floor is actually about. The
 #     package version cannot express it (the ABI number moves far more rarely
 #     than the release number), so the Configs read it from the installed
@@ -245,7 +245,7 @@ function(_epblas_add_multifloats_subdir)
         # build. The package degrades correctly in that case (a STATUS line and
         # no mw), but the target is simply absent. v0.11.1 falls back
         # CXX -> C -> Fortran and exports its own C++ runtime.
-        set(MULTIFLOATS_GIT_TAG "v0.13.0"
+        set(MULTIFLOATS_GIT_TAG "v0.14.0"
             CACHE STRING "Git tag/branch/commit for multifloats (>= v0.11.1 for mw without CXX; >= v0.8.1 otherwise)")
         message(STATUS "epblas-parallel: fetching multifloats from ${MULTIFLOATS_GIT_REPO} (${MULTIFLOATS_GIT_TAG})")
         # Both branches must end with multifloats added at

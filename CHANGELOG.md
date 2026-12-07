@@ -31,20 +31,18 @@ semantics (minor = feature, patch = fix).
 - The installed targets no longer pass compile flags on to consumers. OpenMP
   and multifloats were PUBLIC link dependencies of the archives, so their
   usage requirements came along: `-fopenmp` on the consumer's own sources,
-  and for the `mw` targets multifloats' include directory, `cxx_std_17` and
-  (from 0.12.0) `-ffp-contract=off`. Both are now link-only
+  and for the `mw` targets multifloats' include directory and whatever else
+  that target carries (`cxx_std_17` and `-ffp-contract=off` in 0.13.0). Both are now link-only
   (`$<LINK_ONLY:...>` in the exported targets): the libraries still reach the
   consumer's link line, nothing reaches its compile line. A consumer that
   uses OpenMP or the multifloats headers itself must now say so
   (`find_package(OpenMP)`, `multifloats::multifloats`).
-- Pinned multifloats moves v0.11.1 → v0.13.0 (`MULTIFLOATS_GIT_TAG`). The
+- Pinned multifloats moves v0.11.1 → v0.14.0 (`MULTIFLOATS_GIT_TAG`). The
   CMake package version is unchanged (2.0.0), so it is a drop-in for the
-  build; two things follow from it:
-  - the installed Configs require the built-against release as a minimum, so
-    consumers of the `mw` targets now need multifloats >= 0.13.0;
-  - multifloats >= 0.12.0 exports `-ffp-contract=off` to its consumers, and
-    it overrides the `-ffp-contract=on` the `m`/`w` kernels were compiled
-    with. The fuzz and nested suites pass unchanged.
+  build. The installed Configs require the built-against release as a
+  minimum, so consumers of the `mw` targets now need multifloats >= 0.14.0.
+  multifloats 0.14.0 exports no compile options, so the `m`/`w` kernels keep
+  their own `-ffp-contract=on`.
 - `cmake --install` no longer installs multifloats. Until now a source install
   put the FetchContent-built multifloats package (headers, LTO archive, CMake
   package, docs) under the prefix, and the release tarballs removed it again

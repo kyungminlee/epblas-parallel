@@ -58,7 +58,7 @@ cmake -S my-project -B build -DCMAKE_PREFIX_PATH="/opt/epblas;/opt/multifloats"
 ```
 
 It has to be at least the multifloats release this package was built against
-(v0.13.0 for the current release tarballs). Without it, or with an older one,
+(v0.14.0 for the current release tarballs). Without it, or with an older one,
 `find_package(epblas-parallel)` still succeeds and the `ey` / `qx` targets
 work; only the `mw` targets are missing — see [usage.md](usage.md).
 
