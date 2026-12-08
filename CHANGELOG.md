@@ -5,7 +5,7 @@ All notable changes to this project are documented here. The format follows
 to [Semantic Versioning](https://semver.org/spec/v2.0.0.html) with 0.x
 semantics (minor = feature, patch = fix).
 
-## [Unreleased]
+## [0.18.0] - 2026-12-08
 
 ### Fixed
 - `qtrmv` / `xtrmv` (kind16), upper no-transpose, `n >= 320`: the block path
